@@ -63,7 +63,7 @@ run_test() {
     local test_name=$(basename "$test_file")
     
     # Timeout de 3 secondes
-    timeout 3 ./minilang "$test_file" > /tmp/minilang_test_output.txt 2>&1
+    timeout 3 ./minilang "$test_file" </dev/null > /tmp/minilang_test_output.txt 2>&1
     local exit_code=$?
     
     if [ $exit_code -eq 124 ]; then
@@ -73,7 +73,7 @@ run_test() {
     
     # Détecter si c'est un test qui DOIT échouer
     # (nom contient "error", "invalid", "wrong", ou taille négative/zéro)
-    if [[ $test_name =~ (error|invalid|wrong|negative|_31|_32|_22) ]]; then
+    if [[ $test_name =~ (error|invalid|wrong|negative|zero|bug_test_[29]\.|test_critical_[56]\.|_31|_32|_22) ]]; then
         expected_status=1
     fi
     

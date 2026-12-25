@@ -14,13 +14,21 @@ bool is_true(ExprResult result) {
 ExprResult call_function(const char *func_name);
 
 // Parser un facteur (nombre, variable, appel de fonction ou expression entre parenthèses)
+static ExprResult factor_inner(void);
+
 ExprResult parse_factor() {
+    stack_check(TOK(current_token).line);
+    return factor_inner();
+}
+
+static ExprResult factor_inner(void) {
     ExprResult result;
+    memset(&result, 0, sizeof(result));
     result.type = VAR_INT;
     result.value.int_val = 0;
     result.is_array = 0;  // Initialiser à 0 par défaut
     
-    Token token = tokens[current_token];
+    Token token = TOK(current_token);
     
     // NOT logique
     if (token.type == TOKEN_NOT) {
@@ -35,7 +43,7 @@ ExprResult parse_factor() {
     if (token.type == TOKEN_LPAREN) {
         current_token++;
         result = evaluate_logical();
-        if (tokens[current_token].type == TOKEN_RPAREN) {
+        if (TOK(current_token).type == TOKEN_RPAREN) {
             current_token++;
         }
         return result;
@@ -82,21 +90,21 @@ ExprResult parse_factor() {
         current_token++;
         
         // Vérifier (
-        if (tokens[current_token].type != TOKEN_LPAREN) {
+        if (TOK(current_token).type != TOKEN_LPAREN) {
             print_error("'(' attendu après input", token.line);
             return result;
         }
         current_token++;
         
         // Prompt optionnel
-        if (tokens[current_token].type == TOKEN_STRING) {
-            printf("%s", tokens[current_token].value);
+        if (TOK(current_token).type == TOKEN_STRING) {
+            printf("%s", TOK(current_token).value);
             fflush(stdout);
             current_token++;
         }
         
         // Vérifier )
-        if (tokens[current_token].type != TOKEN_RPAREN) {
+        if (TOK(current_token).type != TOKEN_RPAREN) {
             print_error("')' attendu", token.line);
             return result;
         }
@@ -110,10 +118,10 @@ ExprResult parse_factor() {
                 buffer[len - 1] = '\0';
             }
             result.type = VAR_STRING;
-            result.value.str_val = strdup(buffer);
+            result.value.str_val = tmp_str(strdup(buffer));
         } else {
             result.type = VAR_STRING;
-            result.value.str_val = strdup("");
+            result.value.str_val = tmp_str(strdup(""));
         }
         
         return result;
@@ -125,7 +133,7 @@ ExprResult parse_factor() {
         current_token++;
         
         // Appel de fonction
-        if (tokens[current_token].type == TOKEN_LPAREN) {
+        if (TOK(current_token).type == TOKEN_LPAREN) {
             current_token--; // Revenir pour l'appel
             return call_function(name);
         }
@@ -135,10 +143,10 @@ ExprResult parse_factor() {
         
         if (var != NULL) {
             // Accès tableau
-            if (tokens[current_token].type == TOKEN_LBRACKET) {
+            if (TOK(current_token).type == TOKEN_LBRACKET) {
                 current_token++;
                 ExprResult index = evaluate_expression();
-                if (tokens[current_token].type == TOKEN_RBRACKET) {
+                if (TOK(current_token).type == TOKEN_RBRACKET) {
                     current_token++;
                 }
                 
@@ -151,7 +159,7 @@ ExprResult parse_factor() {
                         snprintf(error_msg, sizeof(error_msg), 
                                 "Index tableau hors limites: %d (taille: %d)", 
                                 idx, var->value.array_val.size);
-                        print_error(error_msg, tokens[current_token].line);
+                        print_error(error_msg, TOK(current_token).line);
                         result.type = VAR_INT;
                         result.value.int_val = 0;
                         return result;
@@ -163,41 +171,38 @@ ExprResult parse_factor() {
                     } else if (var->value.array_val.elem_type == VAR_FLOAT) {
                         result.value.float_val = var->value.array_val.float_array[idx];
                     } else if (var->value.array_val.elem_type == VAR_STRING) {
-                        if (var->value.array_val.str_array[idx] != NULL) {
-                            result.value.str_val = var->value.array_val.str_array[idx];
-                        } else {
-                            result.value.str_val = "";
-                        }
+                        const char *elem = var->value.array_val.str_array[idx];
+                        result.value.str_val = tmp_str(strdup(elem ? elem : ""));
                         
                         // Support .length et .substring sur str[]
-                        if (tokens[current_token].type == TOKEN_DOT) {
+                        if (TOK(current_token).type == TOKEN_DOT) {
                             current_token++;
-                            if (tokens[current_token].type == TOKEN_IDENTIFIER) {
-                                char *method = tokens[current_token].value;
+                            if (TOK(current_token).type == TOKEN_IDENTIFIER) {
+                                char *method = TOK(current_token).value;
                                 current_token++;
                                 
                                 if (strcmp(method, "length") == 0) {
                                     result.type = VAR_INT;
                                     result.value.int_val = strlen(result.value.str_val ? result.value.str_val : "");
                                 } else if (strcmp(method, "substring") == 0) {
-                                    if (tokens[current_token].type != TOKEN_LPAREN) {
-                                        print_error("'(' attendu après substring", tokens[current_token].line);
+                                    if (TOK(current_token).type != TOKEN_LPAREN) {
+                                        print_error("'(' attendu après substring", TOK(current_token).line);
                                         return result;
                                     }
                                     current_token++;
                                     
                                     ExprResult start = evaluate_expression();
                                     
-                                    if (tokens[current_token].type != TOKEN_COMMA) {
-                                        print_error("',' attendu dans substring", tokens[current_token].line);
+                                    if (TOK(current_token).type != TOKEN_COMMA) {
+                                        print_error("',' attendu dans substring", TOK(current_token).line);
                                         return result;
                                     }
                                     current_token++;
                                     
                                     ExprResult end = evaluate_expression();
                                     
-                                    if (tokens[current_token].type != TOKEN_RPAREN) {
-                                        print_error("')' attendu", tokens[current_token].line);
+                                    if (TOK(current_token).type != TOKEN_RPAREN) {
+                                        print_error("')' attendu", TOK(current_token).line);
                                         return result;
                                     }
                                     current_token++;
@@ -212,14 +217,14 @@ ExprResult parse_factor() {
                                     if (end_idx > len) end_idx = len;
                                     if (start_idx >= end_idx) {
                                         result.type = VAR_STRING;
-                                        result.value.str_val = strdup("");
+                                        result.value.str_val = tmp_str(strdup(""));
                                     } else {
                                         int substr_len = end_idx - start_idx;
                                         char *substr = malloc(substr_len + 1);
                                         strncpy(substr, str + start_idx, substr_len);
                                         substr[substr_len] = '\0';
                                         result.type = VAR_STRING;
-                                        result.value.str_val = substr;
+                                        result.value.str_val = tmp_str(substr);
                                     }
                                 }
                             }
@@ -236,14 +241,14 @@ ExprResult parse_factor() {
             } else if (var->type == VAR_FLOAT) {
                 result.value.float_val = var->value.float_val;
             } else if (var->type == VAR_STRING) {
-                result.value.str_val = var->value.str_val;
+                result.value.str_val = tmp_str(strdup(var->value.str_val ? var->value.str_val : ""));
                 
                 // Vérifier si on accède à .length ou .substring
-                if (tokens[current_token].type == TOKEN_DOT) {
+                if (TOK(current_token).type == TOKEN_DOT) {
                     current_token++;
                     
-                    if (tokens[current_token].type == TOKEN_IDENTIFIER) {
-                        char *method = tokens[current_token].value;
+                    if (TOK(current_token).type == TOKEN_IDENTIFIER) {
+                        char *method = TOK(current_token).value;
                         current_token++;
                         
                         if (strcmp(method, "length") == 0) {
@@ -252,24 +257,24 @@ ExprResult parse_factor() {
                             result.value.int_val = strlen(var->value.str_val ? var->value.str_val : "");
                         } else if (strcmp(method, "substring") == 0) {
                             // substring(start, end)
-                            if (tokens[current_token].type != TOKEN_LPAREN) {
-                                print_error("'(' attendu après substring", tokens[current_token].line);
+                            if (TOK(current_token).type != TOKEN_LPAREN) {
+                                print_error("'(' attendu après substring", TOK(current_token).line);
                                 return result;
                             }
                             current_token++;
                             
                             ExprResult start = evaluate_expression();
                             
-                            if (tokens[current_token].type != TOKEN_COMMA) {
-                                print_error("',' attendu dans substring", tokens[current_token].line);
+                            if (TOK(current_token).type != TOKEN_COMMA) {
+                                print_error("',' attendu dans substring", TOK(current_token).line);
                                 return result;
                             }
                             current_token++;
                             
                             ExprResult end = evaluate_expression();
                             
-                            if (tokens[current_token].type != TOKEN_RPAREN) {
-                                print_error("')' attendu", tokens[current_token].line);
+                            if (TOK(current_token).type != TOKEN_RPAREN) {
+                                print_error("')' attendu", TOK(current_token).line);
                                 return result;
                             }
                             current_token++;
@@ -285,14 +290,14 @@ ExprResult parse_factor() {
                             if (end_idx > len) end_idx = len;
                             if (start_idx >= end_idx) {
                                 result.type = VAR_STRING;
-                                result.value.str_val = strdup("");
+                                result.value.str_val = tmp_str(strdup(""));
                             } else {
                                 int substr_len = end_idx - start_idx;
                                 char *substr = malloc(substr_len + 1);
                                 strncpy(substr, str + start_idx, substr_len);
                                 substr[substr_len] = '\0';
                                 result.type = VAR_STRING;
-                                result.value.str_val = substr;
+                                result.value.str_val = tmp_str(substr);
                             }
                         }
                     }
@@ -302,8 +307,10 @@ ExprResult parse_factor() {
             } else if (var->type == VAR_ARRAY) {
                 // Retourner le tableau entier (pour return ou affectation)
                 result.is_array = 1;
-                result.type = var->value.array_val.elem_type;
+                result.type = VAR_ARRAY;
                 result.value.array_val = var->value.array_val;
+                array_retain(result.value.array_val);
+                tmp_array(result.value.array_val);
             }
         }
         return result;
@@ -317,12 +324,16 @@ ExprResult parse_term() {
     ExprResult left = parse_factor();
     
     while (current_token < token_count) {
-        Token token = tokens[current_token];
+        Token token = TOK(current_token);
         
         if (token.type == TOKEN_MULT || token.type == TOKEN_DIV || token.type == TOKEN_MOD) {
             TokenType op = token.type;
             current_token++;
             ExprResult right = parse_factor();
+            if (left.type == VAR_STRING || right.type == VAR_STRING || left.is_array || right.is_array) {
+                print_error("Opération invalide sur une chaîne ou un tableau", token.line);
+                exit(1);
+            }
             
             // Promotion de type
             if (left.type == VAR_FLOAT || right.type == VAR_FLOAT) {
@@ -336,7 +347,7 @@ ExprResult parse_term() {
                     if (right_val != 0) {
                         left.value.float_val = left_val / right_val;
                     } else {
-                        print_error("Division par zéro - Arrêt du programme", tokens[current_token-1].line);
+                        print_error("Division par zéro - Arrêt du programme", TOK(current_token-1).line);
                         exit(1);
                     }
                 }
@@ -345,16 +356,19 @@ ExprResult parse_term() {
                     left.value.int_val = left.value.int_val * right.value.int_val;
                 } else if (op == TOKEN_DIV) {
                     if (right.value.int_val != 0) {
-                        left.value.int_val = left.value.int_val / right.value.int_val;
+                        left.value.int_val = right.value.int_val == -1
+                            ? (int)(0u - (unsigned)left.value.int_val)
+                            : left.value.int_val / right.value.int_val;
                     } else {
-                        print_error("Division par zéro - Arrêt du programme", tokens[current_token-1].line);
+                        print_error("Division par zéro - Arrêt du programme", TOK(current_token-1).line);
                         exit(1);
                     }
                 } else if (op == TOKEN_MOD) {
                     if (right.value.int_val != 0) {
-                        left.value.int_val = left.value.int_val % right.value.int_val;
+                        left.value.int_val = right.value.int_val == -1
+                            ? 0 : left.value.int_val % right.value.int_val;
                     } else {
-                        print_error("Modulo par zéro - Arrêt du programme", tokens[current_token-1].line);
+                        print_error("Modulo par zéro - Arrêt du programme", TOK(current_token-1).line);
                         exit(1);
                     }
                 }
@@ -372,13 +386,19 @@ ExprResult evaluate_expression() {
     ExprResult left = parse_term();
     
     while (current_token < token_count) {
-        Token token = tokens[current_token];
+        Token token = TOK(current_token);
         
         if (token.type == TOKEN_PLUS || token.type == TOKEN_MINUS) {
             TokenType op = token.type;
             current_token++;
             ExprResult right = parse_term();
             
+            if (left.is_array || right.is_array ||
+                (op == TOKEN_MINUS && (left.type == VAR_STRING || right.type == VAR_STRING))) {
+                print_error("Opération invalide sur une chaîne ou un tableau", token.line);
+                exit(1);
+            }
+
             // Concaténation de chaînes avec +
             if (op == TOKEN_PLUS && (left.type == VAR_STRING || right.type == VAR_STRING)) {
                 char *left_str = value_to_string(left);
@@ -390,7 +410,8 @@ ExprResult evaluate_expression() {
                 free(right_str);
                 
                 left.type = VAR_STRING;
-                left.value.str_val = result_str;
+                left.value.str_val = tmp_str(result_str);
+                left.is_array = 0;
             }
             // Arithmétique normale
             else if (left.type == VAR_FLOAT || right.type == VAR_FLOAT) {
@@ -422,7 +443,7 @@ ExprResult evaluate_expression() {
 ExprResult evaluate_comparison() {
     ExprResult left = evaluate_expression();
     
-    Token token = tokens[current_token];
+    Token token = TOK(current_token);
     if (token.type == TOKEN_EQ || token.type == TOKEN_NEQ ||
         token.type == TOKEN_LT || token.type == TOKEN_GT ||
         token.type == TOKEN_LTE || token.type == TOKEN_GTE) {
@@ -432,6 +453,7 @@ ExprResult evaluate_comparison() {
         ExprResult right = evaluate_expression();
         
         ExprResult result;
+        memset(&result, 0, sizeof(result));
         result.type = VAR_INT;
         
         // Comparaison de chaînes (seulement == et !=)
@@ -472,7 +494,7 @@ ExprResult evaluate_logical() {
     ExprResult left = evaluate_comparison();
     
     while (current_token < token_count) {
-        Token token = tokens[current_token];
+        Token token = TOK(current_token);
         
         if (token.type == TOKEN_AND || token.type == TOKEN_OR) {
             TokenType op = token.type;
@@ -480,6 +502,7 @@ ExprResult evaluate_logical() {
             ExprResult right = evaluate_comparison();
             
             ExprResult result;
+            memset(&result, 0, sizeof(result));
             result.type = VAR_INT;
             
             if (op == TOKEN_AND) {

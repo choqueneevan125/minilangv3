@@ -61,47 +61,60 @@ char *read_input() {
 // APPEL DE FONCTION
 // ============================================================================
 
+static void skip_call(void) {
+    current_token++;
+    if (TOK(current_token).type != TOKEN_LPAREN) return;
+    int depth = 0;
+    do {
+        if (TOK(current_token).type == TOKEN_LPAREN) depth++;
+        if (TOK(current_token).type == TOKEN_RPAREN) depth--;
+        current_token++;
+    } while (depth > 0 && current_token < token_count);
+}
+
 ExprResult call_function(const char *func_name) {
     ExprResult result;
+    memset(&result, 0, sizeof(result));
     result.type = VAR_VOID;
     result.value.int_val = 0;
     
     Function *func = find_function(func_name);
     if (func == NULL) {
-        print_error("Fonction non définie", tokens[current_token].line);
+        print_error("Fonction non définie", TOK(current_token).line);
+        skip_call();
         return result;
     }
     
     current_token++; // Passer le nom de la fonction
     
-    if (tokens[current_token].type != TOKEN_LPAREN) {
-        print_error("'(' attendu après le nom de fonction", tokens[current_token].line);
+    if (TOK(current_token).type != TOKEN_LPAREN) {
+        print_error("'(' attendu après le nom de fonction", TOK(current_token).line);
         return result;
     }
     current_token++;
     
-    // Créer un nouveau scope pour la fonction
-    push_scope();
+    // Arguments évalués dans le scope de l'appelant, liés ensuite
+    Variable *args = NULL;
     
     // Évaluer et assigner les arguments
     Param *param = func->params;
     int arg_count = 0;
     
-    while (tokens[current_token].type != TOKEN_RPAREN && param != NULL) {
+    while (TOK(current_token).type != TOKEN_RPAREN && param != NULL) {
         // Si le paramètre est un tableau, on doit passer le nom de la variable
         if (param->is_array) {
             // Pour un tableau, on attend un nom de variable (tableau)
-            if (tokens[current_token].type != TOKEN_IDENTIFIER) {
-                print_error("Nom de tableau attendu comme argument", tokens[current_token].line);
+            if (TOK(current_token).type != TOKEN_IDENTIFIER) {
+                print_error("Nom de tableau attendu comme argument", TOK(current_token).line);
                 break;
             }
             
-            char *array_name = tokens[current_token].value;
+            char *array_name = TOK(current_token).value;
             Variable *array_var = find_variable(array_name);
             current_token++;
             
             if (array_var == NULL || array_var->type != VAR_ARRAY) {
-                print_error("Tableau attendu comme argument", tokens[current_token-1].line);
+                print_error("Tableau attendu comme argument", TOK(current_token-1).line);
                 break;
             }
             
@@ -114,7 +127,7 @@ ExprResult call_function(const char *func_name) {
                         param->type == VAR_FLOAT ? "float[]" : "str[]",
                         array_var->value.array_val.elem_type == VAR_INT ? "int[]" :
                         array_var->value.array_val.elem_type == VAR_FLOAT ? "float[]" : "str[]");
-                print_error(error_msg, tokens[current_token-1].line);
+                print_error(error_msg, TOK(current_token-1).line);
                 break;
             }
             
@@ -125,62 +138,71 @@ ExprResult call_function(const char *func_name) {
             param_var->type = VAR_ARRAY;
             param_var->value.array_val = array_var->value.array_val;  // Référence !
             
-            if (current_scope != NULL) {
-                param_var->next = current_scope->vars;
-                current_scope->vars = param_var;
-            }
+            array_retain(param_var->value.array_val);
+            param_var->next = args;
+            args = param_var;
         } else {
             // Comportement normal pour les types simples
             ExprResult arg_value = evaluate_logical();
             
-            // Créer la variable du paramètre dans le scope de la fonction
-            add_variable(param->name, param->type);
-            Variable *var = find_variable(param->name);
-            
-            if (var != NULL) {
-                if (param->type == VAR_INT) {
-                    var->value.int_val = (arg_value.type == VAR_FLOAT) ? 
-                        (int)arg_value.value.float_val : arg_value.value.int_val;
-                } else if (param->type == VAR_FLOAT) {
-                    var->value.float_val = (arg_value.type == VAR_INT) ? 
-                        (float)arg_value.value.int_val : arg_value.value.float_val;
-                } else if (param->type == VAR_STRING) {
-                    if (arg_value.type == VAR_STRING && arg_value.value.str_val != NULL) {
-                        var->value.str_val = strdup(arg_value.value.str_val);
-                    } else {
-                        var->value.str_val = NULL;
-                    }
-                } else if (param->type == VAR_BOOL) {
-                    var->value.int_val = is_true(arg_value) ? 1 : 0;
+            Variable *var = calloc(1, sizeof(Variable));
+            var->name = strdup(param->name);
+            var->type = param->type;
+            if (param->type == VAR_INT) {
+                var->value.int_val = (arg_value.type == VAR_FLOAT) ?
+                    (int)arg_value.value.float_val : arg_value.value.int_val;
+            } else if (param->type == VAR_FLOAT) {
+                var->value.float_val = (arg_value.type == VAR_INT) ?
+                    (float)arg_value.value.int_val : arg_value.value.float_val;
+            } else if (param->type == VAR_STRING) {
+                if (arg_value.type == VAR_STRING && arg_value.value.str_val != NULL) {
+                    var->value.str_val = strdup(arg_value.value.str_val);
                 }
+            } else if (param->type == VAR_BOOL) {
+                var->value.int_val = is_true(arg_value) ? 1 : 0;
             }
+            var->next = args;
+            args = var;
         }
         
         arg_count++;
         param = param->next;
         
-        if (tokens[current_token].type == TOKEN_COMMA) {
+        if (TOK(current_token).type == TOKEN_COMMA) {
             current_token++;
         }
     }
     
-    if (tokens[current_token].type == TOKEN_RPAREN) {
+    if (TOK(current_token).type == TOKEN_RPAREN) {
         current_token++;
     }
     
     // Vérifier le nombre d'arguments
     if (arg_count != func->param_count) {
-        print_error("Nombre d'arguments incorrect", tokens[current_token-1].line);
-        pop_scope();
+        print_error("Nombre d'arguments incorrect", TOK(current_token-1).line);
+        while (args) {
+            Variable *next = args->next;
+            free_variable(args);
+            args = next;
+        }
         return result;
     }
     
-    // Sauvegarder la position actuelle
+    push_scope();
+    current_scope->vars = args;
+    
+    // Sauvegarder la position actuelle ET les tokens
     int saved_position = current_token;
+    Token *saved_tokens = tokens;
+    int saved_token_count = token_count;
     
     // Sauvegarder et définir la fonction courante
     Function *saved_function = current_function;
     current_function = func;
+    
+    // Restaurer les tokens source de la fonction
+    tokens = func->source_tokens;
+    token_count = func->source_token_count;
     
     // Exécuter le corps de la fonction
     current_token = func->body_start;
@@ -191,21 +213,29 @@ ExprResult call_function(const char *func_name) {
     // Restaurer la fonction précédente
     current_function = saved_function;
     
-    // Récupérer la valeur de retour
+    // La valeur de retour passe de return_value à la pile de l'appelant
     if (return_value.has_return) {
         result = return_value.value;
-        return_value.has_return = false;
-        
-        // Si la fonction doit retourner un tableau
-        if (func->is_array_return) {
-            result.is_array = 1;
-        }
+        if (result.is_array) tmp_array(result.value.array_val);
+        else if (result.type == VAR_STRING) tmp_str(result.value.str_val);
+        memset(&return_value, 0, sizeof(return_value));
     } else {
         result.type = func->return_type;
         result.is_array = func->is_array_return;
+        if (result.is_array) {
+            result.type = VAR_ARRAY;
+            result.value.array_val.elem_type = func->return_type;
+        }
+        if (result.type == VAR_STRING && !result.is_array) {
+            result.value.str_val = tmp_str(strdup(""));
+        }
     }
+    control_flow.break_flag = false;
+    control_flow.continue_flag = false;
     
-    // Restaurer la position
+    // Restaurer les tokens et la position
+    tokens = saved_tokens;
+    token_count = saved_token_count;
     current_token = saved_position;
     
     // Nettoyer le scope
@@ -225,46 +255,46 @@ void parse_function_declaration() {
     VarType return_type = VAR_VOID;
     int is_array_return = 0;
     
-    if (tokens[current_token].type == TOKEN_VOID) {
+    if (TOK(current_token).type == TOKEN_VOID) {
         return_type = VAR_VOID;
         current_token++;
-    } else if (tokens[current_token].type == TOKEN_INT) {
+    } else if (TOK(current_token).type == TOKEN_INT) {
         return_type = VAR_INT;
         current_token++;
-    } else if (tokens[current_token].type == TOKEN_FLOAT) {
+    } else if (TOK(current_token).type == TOKEN_FLOAT) {
         return_type = VAR_FLOAT;
         current_token++;
-    } else if (tokens[current_token].type == TOKEN_STR) {
+    } else if (TOK(current_token).type == TOKEN_STR) {
         return_type = VAR_STRING;
         current_token++;
-    } else if (tokens[current_token].type == TOKEN_BOOL) {
+    } else if (TOK(current_token).type == TOKEN_BOOL) {
         return_type = VAR_BOOL;
         current_token++;
     }
     
     // Vérifier si c'est un tableau en retour : type[]
-    if (tokens[current_token].type == TOKEN_LBRACKET) {
+    if (TOK(current_token).type == TOKEN_LBRACKET) {
         current_token++;
-        if (tokens[current_token].type == TOKEN_RBRACKET) {
+        if (TOK(current_token).type == TOKEN_RBRACKET) {
             current_token++;
             is_array_return = 1;
         } else {
-            print_error("']' attendu pour type de retour tableau", tokens[current_token].line);
+            print_error("']' attendu pour type de retour tableau", TOK(current_token).line);
             return;
         }
     }
     
     // Nom de la fonction
-    if (tokens[current_token].type != TOKEN_IDENTIFIER) {
-        print_error("Nom de fonction attendu", tokens[current_token].line);
+    if (TOK(current_token).type != TOKEN_IDENTIFIER) {
+        print_error("Nom de fonction attendu", TOK(current_token).line);
         return;
     }
     
-    char *func_name = strdup(tokens[current_token].value);
+    char *func_name = strdup(TOK(current_token).value);
     current_token++;
     
     // Créer la fonction
-    Function *func = malloc(sizeof(Function));
+    Function *func = calloc(1, sizeof(Function));
     func->name = func_name;
     func->return_type = return_type;
     func->is_array_return = is_array_return;
@@ -272,41 +302,40 @@ void parse_function_declaration() {
     func->param_count = 0;
     
     // Paramètres
-    if (tokens[current_token].type != TOKEN_LPAREN) {
-        print_error("'(' attendu après le nom de fonction", tokens[current_token].line);
-        free(func_name);
-        free(func);
+    if (TOK(current_token).type != TOKEN_LPAREN) {
+        print_error("'(' attendu après le nom de fonction", TOK(current_token).line);
+        free_function(func);
         return;
     }
     current_token++;
     
     Param *last_param = NULL;
     
-    while (tokens[current_token].type != TOKEN_RPAREN) {
+    while (TOK(current_token).type != TOKEN_RPAREN) {
         // Type du paramètre
         VarType param_type = VAR_INT;
-        if (tokens[current_token].type == TOKEN_INT) {
+        if (TOK(current_token).type == TOKEN_INT) {
             param_type = VAR_INT;
-        } else if (tokens[current_token].type == TOKEN_FLOAT) {
+        } else if (TOK(current_token).type == TOKEN_FLOAT) {
             param_type = VAR_FLOAT;
-        } else if (tokens[current_token].type == TOKEN_STR) {
+        } else if (TOK(current_token).type == TOKEN_STR) {
             param_type = VAR_STRING;
-        } else if (tokens[current_token].type == TOKEN_BOOL) {
+        } else if (TOK(current_token).type == TOKEN_BOOL) {
             param_type = VAR_BOOL;
         } else {
-            print_error("Type de paramètre attendu", tokens[current_token].line);
+            print_error("Type de paramètre attendu", TOK(current_token).line);
             break;
         }
         current_token++;
         
         // Nom du paramètre
-        if (tokens[current_token].type != TOKEN_IDENTIFIER) {
-            print_error("Nom de paramètre attendu", tokens[current_token].line);
+        if (TOK(current_token).type != TOKEN_IDENTIFIER) {
+            print_error("Nom de paramètre attendu", TOK(current_token).line);
             break;
         }
         
         Param *param = malloc(sizeof(Param));
-        param->name = strdup(tokens[current_token].value);
+        param->name = strdup(TOK(current_token).value);
         param->type = param_type;
         param->is_array = 0;  // Par défaut, pas un tableau
         param->next = NULL;
@@ -314,13 +343,13 @@ void parse_function_declaration() {
         current_token++;
         
         // Vérifier si c'est un tableau : []
-        if (tokens[current_token].type == TOKEN_LBRACKET) {
+        if (TOK(current_token).type == TOKEN_LBRACKET) {
             current_token++;
-            if (tokens[current_token].type == TOKEN_RBRACKET) {
+            if (TOK(current_token).type == TOKEN_RBRACKET) {
                 current_token++;
                 param->is_array = 1;  // C'est un tableau
             } else {
-                print_error("']' attendu pour tableau en paramètre", tokens[current_token].line);
+                print_error("']' attendu pour tableau en paramètre", TOK(current_token).line);
             }
         }
         
@@ -332,31 +361,32 @@ void parse_function_declaration() {
         last_param = param;
         func->param_count++;
         
-        if (tokens[current_token].type == TOKEN_COMMA) {
+        if (TOK(current_token).type == TOKEN_COMMA) {
             current_token++;
         }
     }
     
-    if (tokens[current_token].type == TOKEN_RPAREN) {
+    if (TOK(current_token).type == TOKEN_RPAREN) {
         current_token++;
     }
     
     // Corps de la fonction
-    if (tokens[current_token].type != TOKEN_LBRACE) {
-        print_error("'{' attendu pour le corps de fonction", tokens[current_token].line);
-        free(func_name);
-        free(func);
+    if (TOK(current_token).type != TOKEN_LBRACE) {
+        print_error("'{' attendu pour le corps de fonction", TOK(current_token).line);
+        free_function(func);
         return;
     }
     
     func->body_start = current_token;
+    func->source_tokens = tokens;           // Sauvegarder les tokens source
+    func->source_token_count = token_count; // Sauvegarder le count
     
     // Sauter le corps pour l'enregistrer
     int brace_count = 1;
     current_token++;
     while (current_token < token_count && brace_count > 0) {
-        if (tokens[current_token].type == TOKEN_LBRACE) brace_count++;
-        if (tokens[current_token].type == TOKEN_RBRACE) brace_count--;
+        if (TOK(current_token).type == TOKEN_LBRACE) brace_count++;
+        if (TOK(current_token).type == TOKEN_RBRACE) brace_count--;
         current_token++;
     }
     
@@ -371,15 +401,15 @@ void parse_function_declaration() {
 // ============================================================================
 
 void parse_block() {
-    if (tokens[current_token].type == TOKEN_LBRACE) {
+    if (TOK(current_token).type == TOKEN_LBRACE) {
         current_token++;
     }
     
     push_scope();
     
     while (current_token < token_count && 
-           tokens[current_token].type != TOKEN_RBRACE && 
-           tokens[current_token].type != TOKEN_EOF &&
+           TOK(current_token).type != TOKEN_RBRACE && 
+           TOK(current_token).type != TOKEN_EOF &&
            !return_value.has_return &&
            !control_flow.break_flag &&
            !control_flow.continue_flag) {
@@ -388,7 +418,7 @@ void parse_block() {
     
     pop_scope();
     
-    if (tokens[current_token].type == TOKEN_RBRACE) {
+    if (TOK(current_token).type == TOKEN_RBRACE) {
         current_token++;
     }
 }
@@ -397,21 +427,51 @@ void parse_block() {
 // PARSER D'INSTRUCTIONS
 // ============================================================================
 
+static void statement_inner(void);
+
 void parse_statement() {
-    Token token = tokens[current_token];
+    stack_check(TOK(current_token).line);
+    int mark = tmp_mark();
+    statement_inner();
+    tmp_release(mark);
+}
+
+static void statement_inner(void) {
+    Token token = TOK(current_token);
+    
+    // Import
+    if (token.type == TOKEN_IMPORT) {
+        current_token++;
+        
+        if (TOK(current_token).type != TOKEN_STRING) {
+            print_error("Chemin de fichier (entre guillemets) attendu apres import", token.line);
+            return;
+        }
+        
+        char *filepath = TOK(current_token).value;
+        current_token++;
+        
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
+            current_token++;
+        }
+        
+        process_import(filepath);
+        return;
+    }
     
     // Return
     if (token.type == TOKEN_RETURN) {
         current_token++;
         
-        if (tokens[current_token].type != TOKEN_SEMICOLON) {
-            return_value.value = evaluate_logical();
+        clear_return_value();
+        if (TOK(current_token).type != TOKEN_SEMICOLON) {
+            ExprResult value = evaluate_logical();
             
             // Vérifier la cohérence du type de retour
             if (current_function != NULL) {
                 // Vérifier si la fonction attend un tableau
                 if (current_function->is_array_return) {
-                    if (!return_value.value.is_array) {
+                    if (!value.is_array) {
                         char error_msg[256];
                         const char *expected = (current_function->return_type == VAR_INT) ? "int[]" :
                                               (current_function->return_type == VAR_FLOAT) ? "float[]" :
@@ -422,14 +482,14 @@ void parse_statement() {
                         return;
                     }
                     // Vérifier le type d'éléments
-                    if (return_value.value.type != current_function->return_type) {
+                    if (value.value.array_val.elem_type != current_function->return_type) {
                         char error_msg[256];
                         const char *expected = (current_function->return_type == VAR_INT) ? "int[]" :
                                               (current_function->return_type == VAR_FLOAT) ? "float[]" :
                                               (current_function->return_type == VAR_STRING) ? "str[]" : "tableau";
-                        const char *got = (return_value.value.type == VAR_INT) ? "int[]" :
-                                         (return_value.value.type == VAR_FLOAT) ? "float[]" :
-                                         (return_value.value.type == VAR_STRING) ? "str[]" : "tableau";
+                        const char *got = (value.value.array_val.elem_type == VAR_INT) ? "int[]" :
+                                         (value.value.array_val.elem_type == VAR_FLOAT) ? "float[]" :
+                                         (value.value.array_val.elem_type == VAR_STRING) ? "str[]" : "tableau";
                         snprintf(error_msg, sizeof(error_msg),
                                 "Type de retour incompatible (attendu: %s, recu: %s)",
                                 expected, got);
@@ -438,7 +498,7 @@ void parse_statement() {
                     }
                 } else {
                     // La fonction attend un type simple
-                    if (return_value.value.is_array) {
+                    if (value.is_array) {
                         const char *func_type = (current_function->return_type == VAR_INT) ? "int" :
                                                (current_function->return_type == VAR_FLOAT) ? "float" :
                                                (current_function->return_type == VAR_STRING) ? "str" :
@@ -451,14 +511,15 @@ void parse_statement() {
                     }
                 }
             }
-        } else {
-            return_value.value.type = VAR_VOID;
-            return_value.value.value.int_val = 0;
+            // return_value possède sa propre copie / référence
+            if (value.is_array) array_retain(value.value.array_val);
+            else if (value.type == VAR_STRING) value.value.str_val = strdup(value.value.str_val ? value.value.str_val : "");
+            return_value.value = value;
         }
         
         return_value.has_return = true;
         
-        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
             current_token++;
         }
         return;
@@ -468,7 +529,7 @@ void parse_statement() {
     if (token.type == TOKEN_BREAK) {
         control_flow.break_flag = true;
         current_token++;
-        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
             current_token++;
         }
         return;
@@ -478,7 +539,7 @@ void parse_statement() {
     if (token.type == TOKEN_CONTINUE) {
         control_flow.continue_flag = true;
         current_token++;
-        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
             current_token++;
         }
         return;
@@ -499,9 +560,9 @@ void parse_statement() {
         
         // Vérifier si c'est un tableau : type[]
         int is_array_decl = 0;
-        if (tokens[current_token].type == TOKEN_LBRACKET) {
+        if (TOK(current_token).type == TOKEN_LBRACKET) {
             current_token++;
-            if (tokens[current_token].type == TOKEN_RBRACKET) {
+            if (TOK(current_token).type == TOKEN_RBRACKET) {
                 current_token++;
                 is_array_decl = 1;
             } else {
@@ -510,17 +571,17 @@ void parse_statement() {
             }
         }
         
-        if (tokens[current_token].type != TOKEN_IDENTIFIER) {
+        if (TOK(current_token).type != TOKEN_IDENTIFIER) {
             print_error("Nom de variable attendu", token.line);
             return;
         }
         
-        char *var_name = tokens[current_token].value;
+        char *var_name = TOK(current_token).value;
         current_token++;
         
         // Si c'était int[] nom (sans taille), on attend une affectation
         if (is_array_decl) {
-            if (tokens[current_token].type != TOKEN_ASSIGN) {
+            if (TOK(current_token).type != TOKEN_ASSIGN) {
                 print_error("= attendu pour affecter le tableau", token.line);
                 return;
             }
@@ -535,14 +596,14 @@ void parse_statement() {
             }
             
             // Vérifier que le type d'éléments correspond
-            if (result.type != type) {
+            if (result.value.array_val.elem_type != type) {
                 char error_msg[256];
                 const char *expected = (type == VAR_INT) ? "int[]" :
                                       (type == VAR_FLOAT) ? "float[]" :
                                       (type == VAR_STRING) ? "str[]" : "tableau";
-                const char *got = (result.type == VAR_INT) ? "int[]" :
-                                 (result.type == VAR_FLOAT) ? "float[]" :
-                                 (result.type == VAR_STRING) ? "str[]" : "tableau";
+                const char *got = (result.value.array_val.elem_type == VAR_INT) ? "int[]" :
+                                 (result.value.array_val.elem_type == VAR_FLOAT) ? "float[]" :
+                                 (result.value.array_val.elem_type == VAR_STRING) ? "str[]" : "tableau";
                 snprintf(error_msg, sizeof(error_msg),
                         "Type de tableau incompatible (attendu: %s, recu: %s)",
                         expected, got);
@@ -555,6 +616,7 @@ void parse_statement() {
             var->name = strdup(var_name);
             var->type = VAR_ARRAY;
             var->value.array_val = result.value.array_val;
+            array_retain(var->value.array_val);
             
             if (current_scope != NULL) {
                 var->next = current_scope->vars;
@@ -564,22 +626,22 @@ void parse_statement() {
                 variables = var;
             }
             
-            if (tokens[current_token].type == TOKEN_SEMICOLON) {
+            if (TOK(current_token).type == TOKEN_SEMICOLON) {
                 current_token++;
             }
             return;
         }
         
         // Déclaration de tableau avec taille : int nom[size]
-        if (tokens[current_token].type == TOKEN_LBRACKET) {
+        if (TOK(current_token).type == TOKEN_LBRACKET) {
             current_token++;
             ExprResult size = evaluate_expression();
-            if (tokens[current_token].type == TOKEN_RBRACKET) {
+            if (TOK(current_token).type == TOKEN_RBRACKET) {
                 current_token++;
             }
             
             // Vérifier qu'il n'y a pas de deuxième dimension
-            if (tokens[current_token].type == TOKEN_LBRACKET) {
+            if (TOK(current_token).type == TOKEN_LBRACKET) {
                 print_error("Tableaux multidimensionnels non supportes", token.line);
                 return;
             }
@@ -594,35 +656,39 @@ void parse_statement() {
                 return;
             }
             
+            if (array_size > MAX_ARRAY_SIZE) {
+                print_error("Tableau trop grand - Arrêt du programme", token.line);
+                exit(1);
+            }
+            
             Variable *var = malloc(sizeof(Variable));
             var->name = strdup(var_name);
             var->type = VAR_ARRAY;
-            var->value.array_val.size = array_size;
-            var->value.array_val.elem_type = type;
-            
-            if (type == VAR_INT) {
-                var->value.array_val.int_array = calloc(array_size, sizeof(int));
-            } else if (type == VAR_FLOAT) {
-                var->value.array_val.float_array = calloc(array_size, sizeof(float));
-            } else if (type == VAR_STRING) {
-                var->value.array_val.str_array = calloc(array_size, sizeof(char*));
-                // Initialiser toutes les chaînes à NULL
-                for (int i = 0; i < array_size; i++) {
-                    var->value.array_val.str_array[i] = NULL;
-                }
-            }
+            var->value.array_val = array_new(array_size, type);
             
             var->next = current_scope->vars;
             current_scope->vars = var;
         } else {
+            Variable *before = find_variable(var_name);
             add_variable(var_name, type);
+            Variable *added = find_variable(var_name);
             
-            if (tokens[current_token].type == TOKEN_ASSIGN) {
+            if (TOK(current_token).type == TOKEN_ASSIGN) {
                 current_token++;
-                Variable *var = find_variable(var_name);
+                Variable *var = added;
                 
                 // Toujours évaluer avec evaluate_logical pour supporter concaténation
                 ExprResult result = evaluate_logical();
+                // Redéclaration avec un autre type : la variable existante reste intacte
+                if (added == before && added->type != type) {
+                    if (TOK(current_token).type == TOKEN_SEMICOLON) current_token++;
+                    return;
+                }
+                
+                if (added == before && type == VAR_STRING) {
+                    free(var->value.str_val);
+                    var->value.str_val = NULL;
+                }
                 
                 if (type == VAR_INT) {
                     if (result.type == VAR_FLOAT) {
@@ -649,7 +715,7 @@ void parse_statement() {
                     }
                 } else if (type == VAR_STRING) {
                     if (result.type == VAR_STRING) {
-                        var->value.str_val = strdup(result.value.str_val);
+                        var->value.str_val = strdup(result.value.str_val ? result.value.str_val : "");
                     } else {
                         // Convertir autres types en string
                         char *str_val = value_to_string(result);
@@ -664,27 +730,28 @@ void parse_statement() {
                         return;
                     }
                     // Vérifier le type d'éléments
-                    if (var->value.array_val.elem_type != result.type) {
+                    if (var->value.array_val.elem_type != result.value.array_val.elem_type) {
                         char error_msg[256];
                         const char *expected = (var->value.array_val.elem_type == VAR_INT) ? "int[]" :
                                               (var->value.array_val.elem_type == VAR_FLOAT) ? "float[]" :
                                               (var->value.array_val.elem_type == VAR_STRING) ? "str[]" : "tableau";
-                        const char *got = (result.type == VAR_INT) ? "int[]" :
-                                         (result.type == VAR_FLOAT) ? "float[]" :
-                                         (result.type == VAR_STRING) ? "str[]" : "tableau";
+                        const char *got = (result.value.array_val.elem_type == VAR_INT) ? "int[]" :
+                                         (result.value.array_val.elem_type == VAR_FLOAT) ? "float[]" :
+                                         (result.value.array_val.elem_type == VAR_STRING) ? "str[]" : "tableau";
                         snprintf(error_msg, sizeof(error_msg),
                                 "Type de tableau incompatible (attendu: %s, recu: %s)",
                                 expected, got);
                         print_error(error_msg, token.line);
                         return;
                     }
-                    // Affecter le tableau
+                    array_retain(result.value.array_val);
+                    array_release(var->value.array_val);
                     var->value.array_val = result.value.array_val;
                 }
             }
         }
         
-        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
             current_token++;
         }
     }
@@ -694,30 +761,30 @@ void parse_statement() {
         current_token++;
         
         // Appel de fonction (sans récupération de valeur)
-        if (tokens[current_token].type == TOKEN_LPAREN) {
+        if (TOK(current_token).type == TOKEN_LPAREN) {
             current_token--;
             call_function(name);
-            if (tokens[current_token].type == TOKEN_SEMICOLON) {
+            if (TOK(current_token).type == TOKEN_SEMICOLON) {
                 current_token++;
             }
             return;
         }
         
         // Assignation tableau
-        if (tokens[current_token].type == TOKEN_LBRACKET) {
+        if (TOK(current_token).type == TOKEN_LBRACKET) {
             current_token++;
             ExprResult index = evaluate_expression();
-            if (tokens[current_token].type == TOKEN_RBRACKET) {
+            if (TOK(current_token).type == TOKEN_RBRACKET) {
                 current_token++;
             }
             
-            if (tokens[current_token].type == TOKEN_ASSIGN ||
-                tokens[current_token].type == TOKEN_PLUS_ASSIGN ||
-                tokens[current_token].type == TOKEN_MINUS_ASSIGN ||
-                tokens[current_token].type == TOKEN_MULT_ASSIGN ||
-                tokens[current_token].type == TOKEN_DIV_ASSIGN) {
+            if (TOK(current_token).type == TOKEN_ASSIGN ||
+                TOK(current_token).type == TOKEN_PLUS_ASSIGN ||
+                TOK(current_token).type == TOKEN_MINUS_ASSIGN ||
+                TOK(current_token).type == TOKEN_MULT_ASSIGN ||
+                TOK(current_token).type == TOKEN_DIV_ASSIGN) {
                 
-                TokenType assign_op = tokens[current_token].type;
+                TokenType assign_op = TOK(current_token).type;
                 current_token++;
                 ExprResult value = evaluate_logical();
                 
@@ -800,13 +867,13 @@ void parse_statement() {
             }
         }
         // Assignation normale
-        else if (tokens[current_token].type == TOKEN_ASSIGN ||
-                 tokens[current_token].type == TOKEN_PLUS_ASSIGN ||
-                 tokens[current_token].type == TOKEN_MINUS_ASSIGN ||
-                 tokens[current_token].type == TOKEN_MULT_ASSIGN ||
-                 tokens[current_token].type == TOKEN_DIV_ASSIGN) {
+        else if (TOK(current_token).type == TOKEN_ASSIGN ||
+                 TOK(current_token).type == TOKEN_PLUS_ASSIGN ||
+                 TOK(current_token).type == TOKEN_MINUS_ASSIGN ||
+                 TOK(current_token).type == TOKEN_MULT_ASSIGN ||
+                 TOK(current_token).type == TOKEN_DIV_ASSIGN) {
             
-            TokenType assign_op = tokens[current_token].type;
+            TokenType assign_op = TOK(current_token).type;
             current_token++;
             Variable *var = find_variable(name);
             
@@ -819,23 +886,23 @@ void parse_statement() {
             
             if (var != NULL) {
                 // Gestion de input() (seulement pour =)
-                if (assign_op == TOKEN_ASSIGN && tokens[current_token].type == TOKEN_INPUT) {
+                if (assign_op == TOKEN_ASSIGN && TOK(current_token).type == TOKEN_INPUT) {
                     current_token++;
                     
-                    if (tokens[current_token].type != TOKEN_LPAREN) {
+                    if (TOK(current_token).type != TOKEN_LPAREN) {
                         print_error("'(' attendu après input", token.line);
                         return;
                     }
                     current_token++;
                     
                     // Prompt optionnel
-                    if (tokens[current_token].type == TOKEN_STRING) {
-                        printf("%s", tokens[current_token].value);
+                    if (TOK(current_token).type == TOKEN_STRING) {
+                        printf("%s", TOK(current_token).value);
                         fflush(stdout);
                         current_token++;
                     }
                     
-                    if (tokens[current_token].type != TOKEN_RPAREN) {
+                    if (TOK(current_token).type != TOKEN_RPAREN) {
                         print_error("')' attendu", token.line);
                         return;
                     }
@@ -860,17 +927,11 @@ void parse_statement() {
                         var->value.int_val = (strcmp(input_str, "true") == 0 || 
                                              strcmp(input_str, "1") == 0) ? 1 : 0;
                         free(input_str);
+                    } else {
+                        free(input_str);
                     }
                 }
-                else if (assign_op == TOKEN_ASSIGN && tokens[current_token].type == TOKEN_STRING) {
-                    if (var->type == VAR_STRING) {
-                        if (var->value.str_val != NULL) {
-                            free(var->value.str_val);
-                        }
-                        var->value.str_val = strdup(tokens[current_token].value);
-                    }
-                    current_token++;
-                } else {
+                else {
                     ExprResult result = evaluate_logical();
                     
                     // Opérateurs composés (+=, -=, *=, /=)
@@ -927,6 +988,7 @@ void parse_statement() {
                                 } else if (str_val != NULL) {
                                     var->value.str_val = strdup(str_val);
                                 }
+                                free(str_val);
                             } else {
                                 print_error("Operateur non supporte pour les chaines (utilisez += pour concatener)", token.line);
                             }
@@ -940,13 +1002,26 @@ void parse_statement() {
                         } else if (var->type == VAR_FLOAT) {
                             var->value.float_val = (result.type == VAR_INT) ? 
                                 (float)result.value.int_val : result.value.float_val;
+                        } else if (var->type == VAR_STRING) {
+                            char *copy = value_to_string(result);
+                            free(var->value.str_val);
+                            var->value.str_val = copy;
+                        } else if (var->type == VAR_BOOL) {
+                            var->value.int_val = is_true(result) ? 1 : 0;
+                        } else if (var->type == VAR_ARRAY && result.is_array &&
+                                   result.value.array_val.elem_type == var->value.array_val.elem_type) {
+                            array_retain(result.value.array_val);
+                            array_release(var->value.array_val);
+                            var->value.array_val = result.value.array_val;
+                        } else if (var->type == VAR_ARRAY) {
+                            print_error("Affectation incompatible avec un tableau", token.line);
                         }
                     }
                 }
             }
         }
         
-        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
             current_token++;
         }
     }
@@ -954,7 +1029,7 @@ void parse_statement() {
     else if (token.type == TOKEN_PRINT) {
         current_token++;
         
-        if (tokens[current_token].type != TOKEN_LPAREN) {
+        if (TOK(current_token).type != TOKEN_LPAREN) {
             print_error("'(' attendu après print", token.line);
             return;
         }
@@ -964,7 +1039,9 @@ void parse_statement() {
         // Cela permet de gérer la concaténation
         ExprResult result = evaluate_logical();
         
-        if (result.type == VAR_INT) {
+        if (result.is_array) {
+            print_error("Impossible d'afficher un tableau entier", token.line);
+        } else if (result.type == VAR_INT) {
             printf("%d\n", result.value.int_val);
         } else if (result.type == VAR_FLOAT) {
             printf("%g\n", result.value.float_val);
@@ -974,13 +1051,13 @@ void parse_statement() {
             printf("%s\n", result.value.int_val ? "true" : "false");
         }
         
-        if (tokens[current_token].type != TOKEN_RPAREN) {
+        if (TOK(current_token).type != TOKEN_RPAREN) {
             print_error("')' attendu", token.line);
             return;
         }
         current_token++;
         
-        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+        if (TOK(current_token).type == TOKEN_SEMICOLON) {
             current_token++;
         }
     }
@@ -988,7 +1065,7 @@ void parse_statement() {
     else if (token.type == TOKEN_IF) {
         current_token++;
         
-        if (tokens[current_token].type != TOKEN_LPAREN) {
+        if (TOK(current_token).type != TOKEN_LPAREN) {
             print_error("'(' attendu après if", token.line);
             return;
         }
@@ -996,7 +1073,7 @@ void parse_statement() {
         
         ExprResult condition = evaluate_logical();
         
-        if (tokens[current_token].type != TOKEN_RPAREN) {
+        if (TOK(current_token).type != TOKEN_RPAREN) {
             print_error("')' attendu", token.line);
             return;
         }
@@ -1009,28 +1086,28 @@ void parse_statement() {
         int else_pos = -1;
         int temp_token = current_token;
         
-        if (tokens[temp_token].type == TOKEN_LBRACE) {
+        if (TOK(temp_token).type == TOKEN_LBRACE) {
             brace_count = 1;
             temp_token++;
             while (temp_token < token_count && brace_count > 0) {
-                if (tokens[temp_token].type == TOKEN_LBRACE) brace_count++;
-                if (tokens[temp_token].type == TOKEN_RBRACE) brace_count--;
+                if (TOK(temp_token).type == TOKEN_LBRACE) brace_count++;
+                if (TOK(temp_token).type == TOKEN_RBRACE) brace_count--;
                 temp_token++;
             }
         } else {
-            while (temp_token < token_count && tokens[temp_token].type != TOKEN_SEMICOLON) {
+            while (temp_token < token_count && TOK(temp_token).type != TOKEN_SEMICOLON) {
                 temp_token++;
             }
             temp_token++;
         }
         
-        if (tokens[temp_token].type == TOKEN_ELSE) {
+        if (TOK(temp_token).type == TOKEN_ELSE) {
             else_pos = temp_token + 1;
         }
         
         if (is_true(condition)) {
             current_token = then_pos;
-            if (tokens[current_token].type == TOKEN_LBRACE) {
+            if (TOK(current_token).type == TOKEN_LBRACE) {
                 parse_block();
             } else {
                 parse_statement();
@@ -1041,111 +1118,111 @@ void parse_statement() {
                 current_token = else_pos;
                 
                 // Si c'est un "else if", sauter tout le if qui suit
-                if (tokens[current_token].type == TOKEN_IF) {
+                if (TOK(current_token).type == TOKEN_IF) {
                     // Sauter récursivement tout le bloc if/else if/else
                     current_token++; // Sauter TOKEN_IF
                     
                     // Sauter la condition (...)
-                    if (tokens[current_token].type == TOKEN_LPAREN) {
+                    if (TOK(current_token).type == TOKEN_LPAREN) {
                         int paren_depth = 1;
                         current_token++;
                         while (current_token < token_count && paren_depth > 0) {
-                            if (tokens[current_token].type == TOKEN_LPAREN) paren_depth++;
-                            if (tokens[current_token].type == TOKEN_RPAREN) paren_depth--;
+                            if (TOK(current_token).type == TOKEN_LPAREN) paren_depth++;
+                            if (TOK(current_token).type == TOKEN_RPAREN) paren_depth--;
                             current_token++;
                         }
                     }
                     
                     // Sauter le bloc then
-                    if (tokens[current_token].type == TOKEN_LBRACE) {
+                    if (TOK(current_token).type == TOKEN_LBRACE) {
                         int brace = 1;
                         current_token++;
                         while (current_token < token_count && brace > 0) {
-                            if (tokens[current_token].type == TOKEN_LBRACE) brace++;
-                            if (tokens[current_token].type == TOKEN_RBRACE) brace--;
+                            if (TOK(current_token).type == TOKEN_LBRACE) brace++;
+                            if (TOK(current_token).type == TOKEN_RBRACE) brace--;
                             current_token++;
                         }
                     } else {
-                        while (current_token < token_count && tokens[current_token].type != TOKEN_SEMICOLON) {
+                        while (current_token < token_count && TOK(current_token).type != TOKEN_SEMICOLON) {
                             current_token++;
                         }
-                        if (tokens[current_token].type == TOKEN_SEMICOLON) {
+                        if (TOK(current_token).type == TOKEN_SEMICOLON) {
                             current_token++;
                         }
                     }
                     
                     // Sauter récursivement les else if et else suivants
-                    while (tokens[current_token].type == TOKEN_ELSE) {
+                    while (TOK(current_token).type == TOKEN_ELSE) {
                         current_token++; // Sauter TOKEN_ELSE
                         
-                        if (tokens[current_token].type == TOKEN_IF) {
+                        if (TOK(current_token).type == TOKEN_IF) {
                             // Autre else if, continuer à sauter
                             current_token++;
                             
                             // Sauter condition
-                            if (tokens[current_token].type == TOKEN_LPAREN) {
+                            if (TOK(current_token).type == TOKEN_LPAREN) {
                                 int paren = 1;
                                 current_token++;
                                 while (current_token < token_count && paren > 0) {
-                                    if (tokens[current_token].type == TOKEN_LPAREN) paren++;
-                                    if (tokens[current_token].type == TOKEN_RPAREN) paren--;
+                                    if (TOK(current_token).type == TOKEN_LPAREN) paren++;
+                                    if (TOK(current_token).type == TOKEN_RPAREN) paren--;
                                     current_token++;
                                 }
                             }
                             
                             // Sauter bloc
-                            if (tokens[current_token].type == TOKEN_LBRACE) {
+                            if (TOK(current_token).type == TOKEN_LBRACE) {
                                 int brace = 1;
                                 current_token++;
                                 while (current_token < token_count && brace > 0) {
-                                    if (tokens[current_token].type == TOKEN_LBRACE) brace++;
-                                    if (tokens[current_token].type == TOKEN_RBRACE) brace--;
+                                    if (TOK(current_token).type == TOKEN_LBRACE) brace++;
+                                    if (TOK(current_token).type == TOKEN_RBRACE) brace--;
                                     current_token++;
                                 }
                             } else {
-                                while (current_token < token_count && tokens[current_token].type != TOKEN_SEMICOLON) {
+                                while (current_token < token_count && TOK(current_token).type != TOKEN_SEMICOLON) {
                                     current_token++;
                                 }
-                                if (tokens[current_token].type == TOKEN_SEMICOLON) {
+                                if (TOK(current_token).type == TOKEN_SEMICOLON) {
                                     current_token++;
                                 }
                             }
                         } else {
                             // else final, sauter et terminer
-                            if (tokens[current_token].type == TOKEN_LBRACE) {
+                            if (TOK(current_token).type == TOKEN_LBRACE) {
                                 int brace = 1;
                                 current_token++;
                                 while (current_token < token_count && brace > 0) {
-                                    if (tokens[current_token].type == TOKEN_LBRACE) brace++;
-                                    if (tokens[current_token].type == TOKEN_RBRACE) brace--;
+                                    if (TOK(current_token).type == TOKEN_LBRACE) brace++;
+                                    if (TOK(current_token).type == TOKEN_RBRACE) brace--;
                                     current_token++;
                                 }
                             } else {
-                                while (current_token < token_count && tokens[current_token].type != TOKEN_SEMICOLON) {
+                                while (current_token < token_count && TOK(current_token).type != TOKEN_SEMICOLON) {
                                     current_token++;
                                 }
-                                if (tokens[current_token].type == TOKEN_SEMICOLON) {
+                                if (TOK(current_token).type == TOKEN_SEMICOLON) {
                                     current_token++;
                                 }
                             }
                             break; // Fin du else final
                         }
                     }
-                } else if (tokens[current_token].type == TOKEN_LBRACE) {
+                } else if (TOK(current_token).type == TOKEN_LBRACE) {
                     // else avec bloc
                     int brace = 1;
                     current_token++;
                     while (current_token < token_count && brace > 0) {
-                        if (tokens[current_token].type == TOKEN_LBRACE) brace++;
-                        if (tokens[current_token].type == TOKEN_RBRACE) brace--;
+                        if (TOK(current_token).type == TOKEN_LBRACE) brace++;
+                        if (TOK(current_token).type == TOKEN_RBRACE) brace--;
                         current_token++;
                     }
                 } else {
                     // else sans bloc
-                    while (current_token < token_count && tokens[current_token].type != TOKEN_SEMICOLON) {
+                    while (current_token < token_count && TOK(current_token).type != TOKEN_SEMICOLON) {
                         current_token++;
                     }
-                    if (tokens[current_token].type == TOKEN_SEMICOLON) {
+                    if (TOK(current_token).type == TOKEN_SEMICOLON) {
                         current_token++;
                     }
                 }
@@ -1153,14 +1230,14 @@ void parse_statement() {
         } else {
             current_token = temp_token;
             
-            if (else_pos != -1 && tokens[else_pos - 1].type == TOKEN_ELSE) {
+            if (else_pos != -1 && TOK(else_pos - 1).type == TOKEN_ELSE) {
                 current_token = else_pos;
                 
                 // Vérifier si c'est un "else if" ou juste "else"
-                if (tokens[current_token].type == TOKEN_IF) {
+                if (TOK(current_token).type == TOKEN_IF) {
                     // C'est un "else if", traiter comme un nouveau if
                     parse_statement();
-                } else if (tokens[current_token].type == TOKEN_LBRACE) {
+                } else if (TOK(current_token).type == TOKEN_LBRACE) {
                     parse_block();
                 } else {
                     parse_statement();
@@ -1172,7 +1249,7 @@ void parse_statement() {
     else if (token.type == TOKEN_WHILE) {
         current_token++;
         
-        if (tokens[current_token].type != TOKEN_LPAREN) {
+        if (TOK(current_token).type != TOKEN_LPAREN) {
             print_error("'(' attendu après while", token.line);
             return;
         }
@@ -1182,7 +1259,7 @@ void parse_statement() {
         ExprResult condition = evaluate_logical();
         int condition_end = current_token;
         
-        if (tokens[current_token].type != TOKEN_RPAREN) {
+        if (TOK(current_token).type != TOKEN_RPAREN) {
             print_error("')' attendu", token.line);
             return;
         }
@@ -1191,12 +1268,13 @@ void parse_statement() {
         int body_start = current_token;
         
         while (is_true(condition) && !return_value.has_return) {
+            int iteration = tmp_mark();
             current_token = body_start;
             
             // Réinitialiser continue_flag
             control_flow.continue_flag = false;
             
-            if (tokens[current_token].type == TOKEN_LBRACE) {
+            if (TOK(current_token).type == TOKEN_LBRACE) {
                 parse_block();
             } else {
                 parse_statement();
@@ -1205,32 +1283,38 @@ void parse_statement() {
             // Si break, sortir
             if (control_flow.break_flag) {
                 control_flow.break_flag = false;
+                tmp_release(iteration);
+                break;
+            }
+            if (return_value.has_return) {
+                tmp_release(iteration);
                 break;
             }
             
+            tmp_release(iteration);
             current_token = condition_start;
             condition = evaluate_logical();
             current_token = condition_end;
             
-            if (tokens[current_token].type == TOKEN_RPAREN) {
+            if (TOK(current_token).type == TOKEN_RPAREN) {
                 current_token++;
             }
         }
         
         current_token = body_start;
-        if (tokens[current_token].type == TOKEN_LBRACE) {
+        if (TOK(current_token).type == TOKEN_LBRACE) {
             int brace_count = 1;
             current_token++;
             while (current_token < token_count && brace_count > 0) {
-                if (tokens[current_token].type == TOKEN_LBRACE) brace_count++;
-                if (tokens[current_token].type == TOKEN_RBRACE) brace_count--;
+                if (TOK(current_token).type == TOKEN_LBRACE) brace_count++;
+                if (TOK(current_token).type == TOKEN_RBRACE) brace_count--;
                 current_token++;
             }
         } else {
-            while (current_token < token_count && tokens[current_token].type != TOKEN_SEMICOLON) {
+            while (current_token < token_count && TOK(current_token).type != TOKEN_SEMICOLON) {
                 current_token++;
             }
-            if (tokens[current_token].type == TOKEN_SEMICOLON) {
+            if (TOK(current_token).type == TOKEN_SEMICOLON) {
                 current_token++;
             }
         }
@@ -1239,7 +1323,7 @@ void parse_statement() {
     else if (token.type == TOKEN_FOR) {
         current_token++;
         
-        if (tokens[current_token].type != TOKEN_LPAREN) {
+        if (TOK(current_token).type != TOKEN_LPAREN) {
             print_error("'(' attendu après for", token.line);
             return;
         }
@@ -1252,7 +1336,7 @@ void parse_statement() {
         int condition_start = current_token;
         ExprResult condition = evaluate_logical();
         
-        if (tokens[current_token].type != TOKEN_SEMICOLON) {
+        if (TOK(current_token).type != TOKEN_SEMICOLON) {
             print_error("';' attendu", token.line);
             pop_scope();
             return;
@@ -1261,12 +1345,12 @@ void parse_statement() {
         
         int increment_start = current_token;
         
-        while (current_token < token_count && tokens[current_token].type != TOKEN_RPAREN) {
+        while (current_token < token_count && TOK(current_token).type != TOKEN_RPAREN) {
             current_token++;
         }
         int increment_end = current_token;
         
-        if (tokens[current_token].type != TOKEN_RPAREN) {
+        if (TOK(current_token).type != TOKEN_RPAREN) {
             print_error("')' attendu", token.line);
             pop_scope();
             return;
@@ -1276,11 +1360,12 @@ void parse_statement() {
         int body_start = current_token;
         
         while (is_true(condition) && !return_value.has_return) {
+            int iteration = tmp_mark();
             current_token = body_start;
             
             control_flow.continue_flag = false;
             
-            if (tokens[current_token].type == TOKEN_LBRACE) {
+            if (TOK(current_token).type == TOKEN_LBRACE) {
                 parse_block();
             } else {
                 parse_statement();
@@ -1288,14 +1373,19 @@ void parse_statement() {
             
             if (control_flow.break_flag) {
                 control_flow.break_flag = false;
+                tmp_release(iteration);
+                break;
+            }
+            if (return_value.has_return) {
+                tmp_release(iteration);
                 break;
             }
             
             // Exécuter l'incrément seulement si pas de continue
             if (!control_flow.continue_flag) {
                 current_token = increment_start;
-                while (current_token < increment_end && tokens[current_token].type != TOKEN_RPAREN) {
-                    if (tokens[current_token].type == TOKEN_IDENTIFIER) {
+                while (current_token < increment_end && TOK(current_token).type != TOKEN_RPAREN) {
+                    if (TOK(current_token).type == TOKEN_IDENTIFIER) {
                         parse_statement();
                         break;
                     }
@@ -1304,8 +1394,8 @@ void parse_statement() {
             } else {
                 // Même avec continue, exécuter l'incrément
                 current_token = increment_start;
-                while (current_token < increment_end && tokens[current_token].type != TOKEN_RPAREN) {
-                    if (tokens[current_token].type == TOKEN_IDENTIFIER) {
+                while (current_token < increment_end && TOK(current_token).type != TOKEN_RPAREN) {
+                    if (TOK(current_token).type == TOKEN_IDENTIFIER) {
                         parse_statement();
                         break;
                     }
@@ -1313,6 +1403,7 @@ void parse_statement() {
                 }
             }
             
+            tmp_release(iteration);
             current_token = condition_start;
             condition = evaluate_logical();
         }
@@ -1320,19 +1411,19 @@ void parse_statement() {
         pop_scope();
         
         current_token = body_start;
-        if (tokens[current_token].type == TOKEN_LBRACE) {
+        if (TOK(current_token).type == TOKEN_LBRACE) {
             int brace_count = 1;
             current_token++;
             while (current_token < token_count && brace_count > 0) {
-                if (tokens[current_token].type == TOKEN_LBRACE) brace_count++;
-                if (tokens[current_token].type == TOKEN_RBRACE) brace_count--;
+                if (TOK(current_token).type == TOKEN_LBRACE) brace_count++;
+                if (TOK(current_token).type == TOKEN_RBRACE) brace_count--;
                 current_token++;
             }
         } else {
-            while (current_token < token_count && tokens[current_token].type != TOKEN_SEMICOLON) {
+            while (current_token < token_count && TOK(current_token).type != TOKEN_SEMICOLON) {
                 current_token++;
             }
-            if (tokens[current_token].type == TOKEN_SEMICOLON) {
+            if (TOK(current_token).type == TOKEN_SEMICOLON) {
                 current_token++;
             }
         }
@@ -1349,9 +1440,64 @@ void parse_statement() {
 void parser() {
     push_scope();
     
-    while (current_token < token_count && tokens[current_token].type != TOKEN_EOF) {
+    while (current_token < token_count && TOK(current_token).type != TOKEN_EOF) {
         parse_statement();
     }
     
     pop_scope();
+}
+
+// ============================================================================
+// GESTION DES IMPORTS
+// ============================================================================
+
+void process_import(const char *filepath) {
+    // Vérifier si déjà importé (éviter imports circulaires)
+    ImportedFile *current = imported_files;
+    while (current != NULL) {
+        if (strcmp(current->filepath, filepath) == 0) {
+            // Déjà importé, on ignore
+            return;
+        }
+        current = current->next;
+    }
+    
+    char *source = read_file(filepath);
+    if (source == NULL) {
+        char error_msg[512];
+        snprintf(error_msg, sizeof(error_msg), "Impossible d'ouvrir le fichier: %s", filepath);
+        print_error(error_msg, TOK(current_token - 1).line);
+        return;
+    }
+    
+    Token *saved_tokens = tokens;
+    int saved_token_count = token_count;
+    int saved_current_token = current_token;
+    
+    lexer(source);
+    free(source);
+    current_token = 0;
+    
+    // Enregistré AVANT le parsing : coupe les imports circulaires
+    ImportedFile *new_import = malloc(sizeof(ImportedFile));
+    new_import->filepath = strdup(filepath);
+    new_import->tokens = tokens;
+    new_import->token_count = token_count;
+    new_import->next = imported_files;
+    imported_files = new_import;
+    
+    // Fonctions et imports imbriqués uniquement, rien n'est exécuté
+    while (current_token < token_count && TOK(current_token).type != TOKEN_EOF) {
+        if (TOK(current_token).type == TOKEN_FUNC) {
+            parse_function_declaration();
+        } else if (TOK(current_token).type == TOKEN_IMPORT) {
+            parse_statement();
+        } else {
+            current_token++;
+        }
+    }
+    
+    tokens = saved_tokens;
+    token_count = saved_token_count;
+    current_token = saved_current_token;
 }

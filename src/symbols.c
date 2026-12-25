@@ -34,9 +34,7 @@ void add_variable(const char *name, VarType type) {
     Variable *var = malloc(sizeof(Variable));
     var->name = strdup(name);
     var->type = type;
-    var->value.int_val = 0;
-    var->value.float_val = 0.0;
-    var->value.str_val = NULL;
+    memset(&var->value, 0, sizeof(var->value));
     
     if (current_scope != NULL) {
         var->next = current_scope->vars;
@@ -76,17 +74,11 @@ Variable *find_variable(const char *name) {
 }
 
 void free_variables() {
-    Variable *var = variables;
-    while (var != NULL) {
-        Variable *next = var->next;
-        free(var->name);
-        if (var->type == VAR_STRING && var->value.str_val != NULL) {
-            free(var->value.str_val);
-        }
-        free(var);
-        var = next;
+    while (variables != NULL) {
+        Variable *next = variables->next;
+        free_variable(variables);
+        variables = next;
     }
-    variables = NULL;
 }
 
 // ============================================================================
@@ -110,23 +102,11 @@ Function *find_function(const char *name) {
 }
 
 void free_functions() {
-    Function *func = functions;
-    while (func != NULL) {
-        Function *next = func->next;
-        free(func->name);
-        
-        Param *param = func->params;
-        while (param != NULL) {
-            Param *next_param = param->next;
-            free(param->name);
-            free(param);
-            param = next_param;
-        }
-        
-        free(func);
-        func = next;
+    while (functions != NULL) {
+        Function *next = functions->next;
+        free_function(functions);
+        functions = next;
     }
-    functions = NULL;
 }
 
 // ============================================================================
@@ -143,15 +123,10 @@ void push_scope() {
 void pop_scope() {
     if (current_scope == NULL) return;
     
-    // Libérer les variables du scope
     Variable *var = current_scope->vars;
     while (var != NULL) {
         Variable *next = var->next;
-        free(var->name);
-        if (var->type == VAR_STRING && var->value.str_val != NULL) {
-            free(var->value.str_val);
-        }
-        free(var);
+        free_variable(var);
         var = next;
     }
     

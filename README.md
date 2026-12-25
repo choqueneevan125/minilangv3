@@ -1,232 +1,403 @@
-# 🛡️ MiniLang v3.5.1 - TABLEAUX EN RETOUR + 4 BUGS CORRIGÉS
+# 📦 MiniLang v3.6.0 - SYSTÈME D'IMPORTS
 
-**Version Stable et Testée** ✅
+**Fonctionnalité Roadmap Majeure !**
 
 ---
 
-## 🐛 CORRECTIFS v3.5.1
+## ✨ NOUVELLE FONCTIONNALITÉ v3.6.0
 
-### Bug #1 : Type de Tableau Incompatible ✅
+### Système d'Imports de Fichiers
 
-**Problème** : On pouvait affecter `int[]` à `float[]`
-
-```c
-func int[] creer_int() {
-    int tab[3];
-    tab[0] = 10;
-    return tab;
-}
-
-float[] resultat = creer_int();  // ❌ AVANT : Accepté !
-```
-
-**Solution** : Validation stricte du type d'éléments
+MiniLang peut maintenant **importer des bibliothèques** et du code externe !
 
 ```c
-float[] resultat = creer_int();
-// ✅ APRÈS : Erreur: Type de tableau incompatible 
-//            (attendu: float[], recu: int[])
+import "lib/math.ml";
+
+int result = add(10, 20);
+print(result);  // 30
 ```
 
 ---
 
-### Bug #2 : Affectation à Variable Simple ✅
+## 🎯 SYNTAXE
 
-**Problème** : Tableau retourné pouvait être affecté à variable simple
+### Import Simple
 
 ```c
-func int[] creer() {
-    int tab[3];
-    return tab;
-}
+import "lib/math.ml";
 
-int resultat = creer();  // ❌ AVANT : Comportement bizarre
+// Utiliser les fonctions importées
+int sum = add(5, 3);
+int product = mul(sum, 2);
 ```
 
-**Solution** : Erreur explicite
+### Imports Multiples
 
 ```c
-int resultat = creer();
-// ✅ APRÈS : Erreur: Impossible d'affecter un tableau 
-//            a une variable simple (utilisez type[])
-```
+import "lib/math.ml";
+import "lib/string.ml";
+import "lib/array.ml";
 
----
-
-### Bug #3 : void Pouvait Retourner un Tableau ✅
-
-**Problème** : Fonction void acceptait return tableau
-
-```c
-func void invalide() {
-    int tab[3];
-    return tab;  // ❌ AVANT : Accepté !
-}
-```
-
-**Solution** : Validation du type de retour
-
-```c
-func void invalide() {
-    return tab;
-}
-// ✅ APRÈS : Erreur: La fonction doit retourner void, 
-//            pas un tableau
+// Toutes les fonctions sont disponibles
+int result = add(10, 20);
+str repeated = repeat("Hello", 3);
 ```
 
 ---
 
-### Bug #4 : SEGFAULT - Type Simple au lieu de Tableau ✅
+## 📚 BIBLIOTHÈQUES INCLUSES
 
-**Problème** : CRASH si on retourne un type simple au lieu d'un tableau
+### lib/math.ml
+
+Fonctions mathématiques :
 
 ```c
-func int[] invalide() {
-    return 42;  // ❌ AVANT : Segmentation fault !
-}
+import "lib/math.ml";
+
+int sum = add(10, 5);        // 15
+int diff = sub(10, 5);       // 5
+int prod = mul(10, 5);       // 50
+int quot = div(10, 5);       // 2
+int absolute = abs(-10);     // 10
+int maximum = max(10, 5);    // 10
+int minimum = min(10, 5);    // 5
+int power = pow(2, 3);       // 8
 ```
 
-**Solution** : Détection et erreur claire
+### lib/string.ml
+
+Manipulation de chaînes :
 
 ```c
-func int[] invalide() {
-    return 42;
-}
-// ✅ APRÈS : Erreur: La fonction doit retourner int[], 
-//            pas un type simple
+import "lib/string.ml";
+
+str repeated = repeat("Hi", 3);              // "HiHiHi"
+bool starts = starts_with("Hello", "He");    // true
+bool ends = ends_with("test.ml", ".ml");     // true
+```
+
+### lib/array.ml
+
+Opérations sur tableaux :
+
+```c
+import "lib/array.ml";
+
+int nums[5];
+nums[0] = 10;
+nums[1] = 20;
+nums[2] = 30;
+nums[3] = 40;
+nums[4] = 50;
+
+int total = sum_int(nums, 5);      // 150
+int max_val = find_max(nums, 5);   // 50
+int min_val = find_min(nums, 5);   // 10
 ```
 
 ---
 
-## ✨ FONCTIONNALITÉ v3.5.0 : TABLEAUX EN RETOUR
+## 📋 EXEMPLES COMPLETS
 
-### Syntaxe
+### Exemple 1 : Calculatrice avec Math
 
 ```c
-func int[] creer_nombres() {
-    int tab[3];
-    tab[0] = 10;
-    tab[1] = 20;
-    tab[2] = 30;
-    return tab;
-}
+import "lib/math.ml";
 
-int[] resultat = creer_nombres();
-print(resultat[0]);  // 10
-print(resultat[1]);  // 20
-print(resultat[2]);  // 30
+print("Calculatrice:");
+
+int a = 15;
+int b = 7;
+
+print("Addition:");
+print(add(a, b));      // 22
+
+print("Soustraction:");
+print(sub(a, b));      // 8
+
+print("Multiplication:");
+print(mul(a, b));      // 105
+
+print("Maximum:");
+print(max(a, b));      // 15
+
+print("2^8:");
+print(pow(2, 8));      // 256
 ```
 
-### Types Supportés
-
-- ✅ `func int[] nom()` - Tableaux d'entiers
-- ✅ `func float[] nom()` - Tableaux de flottants
-- ✅ `func str[] nom()` - Tableaux de chaînes
-
----
-
-## 📚 EXEMPLES COMPLETS
-
-### Exemple 1 : Suite de Fibonacci
+### Exemple 2 : Statistiques sur Tableau
 
 ```c
-func int[] fibonacci(int n) {
-    int fib[10];
-    fib[0] = 0;
-    fib[1] = 1;
-    
-    for (int i = 2; i < n; i += 1) {
-        fib[i] = fib[i-1] + fib[i-2];
-    }
-    
-    return fib;
-}
+import "lib/array.ml";
+import "lib/math.ml";
 
-int[] suite = fibonacci(10);
+int scores[5];
+scores[0] = 85;
+scores[1] = 92;
+scores[2] = 78;
+scores[3] = 95;
+scores[4] = 88;
+
+print("Statistiques:");
+
+int total = sum_int(scores, 5);
+print("Total:");
+print(total);  // 438
+
+int moyenne = div(total, 5);
+print("Moyenne:");
+print(moyenne);  // 87
+
+int meilleur = find_max(scores, 5);
+print("Meilleur:");
+print(meilleur);  // 95
+
+int pire = find_min(scores, 5);
+print("Pire:");
+print(pire);  // 78
+```
+
+### Exemple 3 : Programme Complet
+
+```c
+import "lib/math.ml";
+import "lib/array.ml";
+
+print("=== Programme de statistiques ===");
+
+// Créer des données
+int data[10];
 for (int i = 0; i < 10; i += 1) {
-    print(suite[i]);
+    data[i] = mul(i, i);
 }
+
+// Calculer statistiques
+int total = sum_int(data, 10);
+int max_val = find_max(data, 10);
+int min_val = find_min(data, 10);
+
+print("Somme:");
+print(total);
+
+print("Maximum:");
+print(max_val);
+
+print("Minimum:");
+print(min_val);
 ```
 
-**Résultat :**
+---
+
+## 🔧 FONCTIONNEMENT
+
+### Gestion des Imports
+
+- ✅ Protection contre imports circulaires
+- ✅ Import multiple du même fichier ignoré
+- ✅ Fichiers inexistants détectés
+- ✅ Tokens conservés en mémoire
+- ✅ Fonctions disponibles immédiatement
+
+### Architecture
+
 ```
-0
-1
-1
-2
-3
-5
-8
-13
-21
-34
+Programme principal
+    ↓
+import "lib/math.ml"
+    ↓
+Tokens conservés → Fonctions enregistrées
+    ↓
+Appel add(10, 20)
+    ↓
+Restauration tokens source → Exécution
 ```
 
-### Exemple 2 : Validation Stricte des Types
+---
+
+## 🛡️ SÉCURITÉ
+
+### Protection Imports Circulaires
 
 ```c
-func int[] creer_int() {
-    int tab[3];
-    tab[0] = 10;
-    return tab;
-}
+// fichier_a.ml
+import "fichier_b.ml";
 
-func float[] creer_float() {
-    float tab[2];
-    tab[0] = 1.5;
-    return tab;
-}
+// fichier_b.ml
+import "fichier_a.ml";  // Ignoré automatiquement
+```
 
-// ✅ OK - Types corrects
-int[] entiers = creer_int();
-float[] flottants = creer_float();
+### Gestion Erreurs
 
-// ❌ ERREUR - Types incompatibles
-float[] erreur = creer_int();  // Erreur détectée !
+```c
+import "inexistant.ml";
+// Erreur: Impossible d'ouvrir le fichier
+// Le programme continue
 ```
 
 ---
 
-## 🎯 Récapitulatif
+## 🧪 TESTS VALIDÉS
 
-| Version | Ajout |
-|---------|-------|
-| v3.5.0 | Tableaux en retour de fonction |
-| v3.5.1 | 4 bugs corrigés (validation stricte) |
+7 nouveaux tests créés :
 
-**TOTAL : 19 bugs corrigés depuis v3.3.0 !**
+- ✅ test_import_01.ml - Import math
+- ✅ test_import_02.ml - Import string  
+- ✅ test_import_03.ml - Import array
+- ✅ test_import_04.ml - Imports multiples
+- ✅ test_import_05.ml - Import circulaire
+- ✅ test_import_06.ml - Import inexistant
+- ✅ test_import_07.ml - Double import
+
+**TOTAL : 105 tests** (98 précédents + 7 nouveaux)
 
 ---
 
-## ⚙️ Fonctionnalités Complètes v3.5.1
+## 📊 COMPARAISON
+
+### ❌ Avant v3.6.0
+
+```c
+// Impossible d'importer !
+// Toutes les fonctions dans un seul fichier
+func int add(int a, int b) { ... }
+func int sub(int a, int b) { ... }
+// ... des centaines de lignes
+```
+
+### ✅ Avec v3.6.0
+
+```c
+// Fichier principal propre
+import "lib/math.ml";
+
+int result = add(10, 20);
+```
+
+```c
+// lib/math.ml - Réutilisable
+func int add(int a, int b) {
+    return a + b;
+}
+```
+
+---
+
+## 🎯 CAS D'USAGE
+
+### 1. Bibliothèques Réutilisables
+
+Créer des bibliothèques de fonctions communes :
+- Mathématiques
+- Manipulation de chaînes
+- Opérations sur tableaux
+- Utilitaires
+
+### 2. Organisation de Code
+
+Séparer le code en modules logiques :
+
+```
+projet/
+├── main.ml
+├── lib/
+│   ├── math.ml
+│   ├── string.ml
+│   └── array.ml
+```
+
+### 3. Collaboration
+
+Partager des bibliothèques entre projets :
+
+```c
+// projet_a/main.ml
+import "../shared/utils.ml";
+
+// projet_b/main.ml
+import "../shared/utils.ml";
+```
+
+---
+
+## ⚙️ FONCTIONNALITÉS COMPLÈTES v3.6.0
 
 **Types** :
 - int, float, str, bool, void
 - Tableaux : int[], float[], str[]
-- **Tableaux en retour** ⭐
+- Tableaux en retour de fonction
 
-**Validation** :
-- Type de tableau vérifié
-- Type d'éléments vérifié
-- Protection contre segfault
-- Messages d'erreur clairs
+**Imports** ⭐ :
+- Syntaxe `import "fichier.ml"`
+- Protection imports circulaires
+- Conservation tokens en mémoire
+- Erreurs claires
+
+**Fonctions** :
+- Paramètres multiples
+- Récursivité
+- Tableaux en paramètres
+- Tableaux en retour
+- Scopes isolés
 
 **Sécurité** :
-- Validation stricte
+- Validation stricte types
 - Protection débordements
+- Messages d'erreur clairs
 - 0 warnings compilation
-- 96 tests (92 + 4 nouveaux)
 
 ---
 
-## 🚀 Installation
+## 🚀 INSTALLATION
 
 ```bash
 make
-./minilang --version  # v3.5.1
-make test
+./minilang --version  # v3.6.0
+```
+
+### Créer votre bibliothèque
+
+```c
+// lib/ma_lib.ml
+func int ma_fonction(int x) {
+    return x * 2;
+}
+```
+
+```c
+// main.ml
+import "lib/ma_lib.ml";
+
+int result = ma_fonction(21);
+print(result);  // 42
 ```
 
 ---
 
-**MiniLang v3.5.1 - Stable et Sécurisé !** 🛡️
+## 📈 ÉVOLUTION
+
+| Version | Fonctionnalité |
+|---------|----------------|
+| v3.5.1 | 4 bugs corrigés |
+| v3.5.0 | Tableaux en retour |
+| **v3.6.0** | **Système d'imports** ⭐ |
+
+**TOTAL : 20 versions, 19 bugs corrigés, 105 tests !**
+
+---
+
+## 🎯 ROADMAP
+
+✅ Tableaux en retour de fonction
+✅ Système d'imports ← **FAIT v3.6.0 !**
+
+**Prochaines étapes** :
+- 🔄 Structures (struct)
+- 🔄 Tableaux dynamiques
+- 🔄 Fonctions natives étendues
+- 🔄 Modules système
+
+---
+
+**MiniLang v3.6.0 - Code Modulaire et Réutilisable !** 🎉📦
+
+**Développement complet avec débogage approfondi - 100% fonctionnel !** 🛡️

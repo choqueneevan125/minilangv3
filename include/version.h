@@ -3,10 +3,10 @@
 
 // Version de MiniLang
 #define MINILANG_VERSION_MAJOR 3
-#define MINILANG_VERSION_MINOR 5
-#define MINILANG_VERSION_PATCH 1
+#define MINILANG_VERSION_MINOR 6
+#define MINILANG_VERSION_PATCH 3
 
-#define MINILANG_VERSION "3.5.1"
+#define MINILANG_VERSION "3.6.3"
 
 // Date et heure de compilation
 #define MINILANG_BUILD_DATE __DATE__
@@ -28,11 +28,14 @@
 // Historique des versions
 #define MINILANG_CHANGELOG \
     "Historique:\n" \
-    "  v3.5.1 - CORRECTIFS: 4 bugs tableaux en retour\n" \
-    "  v3.5.0 - TABLEAUX EN RETOUR: func int[] creer() {}\n" \
+    "  v3.6.3 - Build gcc : LTO complet, PGO\n" \
+    "  v3.6.2 - Mémoire : fuites et segfaults, LTO, PGO\n" \
+    "  v3.6.0 - IMPORTS: import \"fichier.ml\"\n" \
+    "  v3.5.1 - 4 bugs tableaux en retour\n" \
+    "  v3.5.0 - Tableaux en retour\n" \
     "  v3.4.2 - 3 bugs (taille, 2D, +=)\n" \
-    "  v3.4.1 - 2 bugs (type tableau, .length str[])\n" \
-    "  v3.4.0 - str[], .length, .substring, tableaux en params\n" \
+    "  v3.4.1 - 2 bugs (type, .length)\n" \
+    "  v3.4.0 - str[], .length, .substring\n" \
     "  v3.3.5 - Division/Modulo par zéro\n" \
     "  v3.3.4 - Validation stricte\n" \
     "  v3.3.3 - if/else if\n" \

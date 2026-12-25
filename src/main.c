@@ -14,6 +14,9 @@ int current_line = 1;
 VarScope *current_scope = NULL;
 ReturnValue return_value = {false, {VAR_VOID, 0, {0}}};
 ControlFlow control_flow = {false, false};
+ImportedFile *imported_files = NULL;  // Liste des fichiers importés
+Token *main_tokens = NULL;
+int main_token_count = 0;
 
 // ============================================================================
 // FONCTION PRINCIPALE
@@ -38,33 +41,21 @@ int main(int argc, char *argv[]) {
         return 0;
     }
     
-    // Ouverture du fichier source
-    FILE *file = fopen(argv[1], "r");
-    if (file == NULL) {
+    char *source = read_file(argv[1]);
+    if (source == NULL) {
         fprintf(stderr, "Erreur: impossible d'ouvrir le fichier %s\n", argv[1]);
         fprintf(stderr, "Utilisez 'minilang --help' pour plus d'informations\n");
         return 1;
     }
-    
-    // Lecture du contenu
-    fseek(file, 0, SEEK_END);
-    long size = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    
-    char *source = malloc(size + 1);
-    size_t read_size = fread(source, 1, size, file);
-    source[read_size] = '\0';
-    fclose(file);
-    
-    // Exécution
+
     lexer(source);
-    parser();
-    
-    // Nettoyage
     free(source);
-    free_tokens();
-    free_variables();
-    free_functions();
-    
+    main_tokens = tokens;
+    main_token_count = token_count;
+    atexit(cleanup);
+    stack_init();
+
+    parser();
+
     return 0;
 }

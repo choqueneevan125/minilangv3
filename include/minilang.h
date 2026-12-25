@@ -26,7 +26,7 @@ typedef enum {
     TOKEN_LBRACE, TOKEN_RBRACE, TOKEN_LBRACKET, TOKEN_RBRACKET,
     TOKEN_FUNC, TOKEN_RETURN, TOKEN_BREAK, TOKEN_CONTINUE,
     TOKEN_TRUE, TOKEN_FALSE,
-    TOKEN_CONCAT
+    TOKEN_CONCAT, TOKEN_IMPORT
 } TokenType;
 
 // Types de variables
@@ -48,6 +48,7 @@ typedef struct {
     int *int_array;
     float *float_array;
     char **str_array;  // Nouveau : tableaux de chaînes
+    int *refs;         // Compteur de références (partagé)
 } Array;
 
 // Structure d'une variable
@@ -92,6 +93,8 @@ typedef struct Function {
     int param_count;
     int body_start;
     int body_end;
+    Token *source_tokens;      // Tokens source (fichier principal ou importé)
+    int source_token_count;    // Nombre de tokens source
     struct Function *next;
 } Function;
 
@@ -113,6 +116,14 @@ typedef struct {
     bool continue_flag;
 } ControlFlow;
 
+// Liste des fichiers importés (pour éviter imports circulaires)
+typedef struct ImportedFile {
+    char *filepath;
+    Token *tokens;      // Tokens du fichier (gardés en mémoire)
+    int token_count;    // Nombre de tokens
+    struct ImportedFile *next;
+} ImportedFile;
+
 // ============================================================================
 // VARIABLES GLOBALES
 // ============================================================================
@@ -127,6 +138,7 @@ extern int current_line;
 extern VarScope *current_scope;
 extern ReturnValue return_value;
 extern ControlFlow control_flow;
+extern ImportedFile *imported_files;  // Fichiers déjà importés
 
 // ============================================================================
 // PROTOTYPES - LEXER
@@ -143,6 +155,7 @@ void parser();
 void parse_statement();
 void parse_block();
 void parse_function_declaration();
+void process_import(const char *filepath);
 ExprResult call_function(const char *func_name);
 char *concat_strings(const char *s1, const char *s2);
 char *value_to_string(ExprResult result);
@@ -178,5 +191,34 @@ void pop_scope();
 // ============================================================================
 
 void print_error(const char *message, int line);
+char *read_file(const char *path);
+
+// ============================================================================
+// MÉMOIRE
+// ============================================================================
+// Toute chaîne ou tableau porté par un ExprResult est un emprunt à la pile de
+// temporaires, libérée à la fin de l'instruction. Qui conserve la valeur la
+// copie (strdup) ou la retient (array_retain).
+
+#define MAX_ARRAY_SIZE 10000000
+
+#define TOK(i) tokens[(i) < token_count ? (i) : token_count - 1]
+
+extern Token *main_tokens;
+extern int main_token_count;
+
+Array array_new(int size, VarType elem_type);
+void array_retain(Array a);
+void array_release(Array a);
+char *tmp_str(char *s);      // prend possession de s
+void tmp_array(Array a);     // prend possession d'une référence
+int tmp_mark(void);
+void tmp_release(int mark);
+void free_variable(Variable *var);
+void free_function(Function *func);
+void clear_return_value(void);
+void cleanup(void);
+void stack_init(void);
+void stack_check(int line);
 
 #endif // MINILANG_H

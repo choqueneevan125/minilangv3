@@ -43,7 +43,7 @@ void lexer(const char *source) {
         }
         
         // Espaces
-        if (isspace(source[i])) {
+        if (isspace((unsigned char)source[i])) {
             if (source[i] == '\n') line++;
             i++;
             continue;
@@ -56,9 +56,9 @@ void lexer(const char *source) {
         }
         
         // Mots-clés et identifiants
-        if (isalpha(source[i]) || source[i] == '_') {
+        if (isalpha((unsigned char)source[i]) || source[i] == '_') {
             int start = i;
-            while (i < len && (isalnum(source[i]) || source[i] == '_')) {
+            while (i < len && (isalnum((unsigned char)source[i]) || source[i] == '_')) {
                 i++;
             }
             char *word = strndup(source + start, i - start);
@@ -82,6 +82,7 @@ void lexer(const char *source) {
             else if (strcmp(word, "return") == 0) type = TOKEN_RETURN;
             else if (strcmp(word, "break") == 0) type = TOKEN_BREAK;
             else if (strcmp(word, "continue") == 0) type = TOKEN_CONTINUE;
+            else if (strcmp(word, "import") == 0) type = TOKEN_IMPORT;
             
             tokens[token_count++] = create_token(type, word, line);
             free(word);
@@ -89,9 +90,9 @@ void lexer(const char *source) {
         }
         
         // Nombres
-        if (isdigit(source[i])) {
+        if (isdigit((unsigned char)source[i])) {
             int start = i;
-            while (i < len && (isdigit(source[i]) || source[i] == '.')) {
+            while (i < len && (isdigit((unsigned char)source[i]) || source[i] == '.')) {
                 i++;
             }
             char *num = strndup(source + start, i - start);
@@ -192,6 +193,9 @@ void lexer(const char *source) {
         i++;
     }
     
+    if (token_count >= capacity) {
+        tokens = realloc(tokens, (capacity + 1) * sizeof(Token));
+    }
     tokens[token_count++] = create_token(TOKEN_EOF, "", line);
 }
 
