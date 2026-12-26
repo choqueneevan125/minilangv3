@@ -3,10 +3,10 @@
 
 // Version de MiniLang
 #define MINILANG_VERSION_MAJOR 3
-#define MINILANG_VERSION_MINOR 6
-#define MINILANG_VERSION_PATCH 3
+#define MINILANG_VERSION_MINOR 7
+#define MINILANG_VERSION_PATCH 0
 
-#define MINILANG_VERSION "3.6.3"
+#define MINILANG_VERSION "3.7.0"
 
 // Date et heure de compilation
 #define MINILANG_BUILD_DATE __DATE__
@@ -28,6 +28,7 @@
 // Historique des versions
 #define MINILANG_CHANGELOG \
     "Historique:\n" \
+    "  v3.7.0 - Modules natifs C (.so), import nom, chemins de recherche\n" \
     "  v3.6.3 - Build gcc : LTO complet, PGO\n" \
     "  v3.6.2 - Mémoire : fuites et segfaults, LTO, PGO\n" \
     "  v3.6.0 - IMPORTS: import \"fichier.ml\"\n" \

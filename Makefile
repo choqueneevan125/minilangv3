@@ -1,9 +1,12 @@
-# MiniLang v3.6.3 - gcc, LTO complet, PGO
+# MiniLang v3.7.0 - gcc, LTO complet, PGO
 
 CC       = gcc
 LTO      = -flto -flto-partition=one
 CFLAGS   = -std=gnu99 -Wall -Wextra -O3 -march=native $(LTO) -fwrapv -Iinclude
-LDFLAGS  = -O3 -march=native $(LTO) -fwrapv
+LDFLAGS  = -O3 -march=native $(LTO) -fwrapv -rdynamic
+LDLIBS   = -ldl
+PREFIX  ?= $(HOME)/.local
+MODULES  = $(patsubst examples/libs/%.c,$(BUILD)/modules/%.so,$(wildcard examples/libs/*.c))
 
 TARGET   = minilang
 BUILD    = build
@@ -11,12 +14,12 @@ SOURCES  = $(wildcard src/*.c)
 HEADERS  = $(wildcard include/*.h)
 OBJECTS  = $(SOURCES:src/%.c=$(BUILD)/%.o)
 
-.PHONY: all pgo test memcheck clean
+.PHONY: all pgo test memcheck modules install uninstall clean
 
 all: $(TARGET)
 
 $(TARGET): $(OBJECTS)
-	$(CC) $(LDFLAGS) $(OBJECTS) -o $@
+	$(CC) $(LDFLAGS) $(OBJECTS) -o $@ $(LDLIBS)
 
 $(BUILD)/%.o: src/%.c $(HEADERS) | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -28,20 +31,39 @@ $(BUILD):
 pgo:
 	rm -rf $(BUILD) $(TARGET)
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fprofile-generate=$(CURDIR)/$(BUILD)/prof $(SOURCES) -o $(TARGET)
+	$(CC) $(CFLAGS) -fprofile-generate=$(CURDIR)/$(BUILD)/prof $(SOURCES) -o $(TARGET) -rdynamic $(LDLIBS)
+	$(MAKE) modules
 	./run_tests.sh > /dev/null || true
-	$(CC) $(CFLAGS) -fprofile-use=$(CURDIR)/$(BUILD)/prof $(SOURCES) -o $(TARGET)
+	$(CC) $(CFLAGS) -fprofile-use=$(CURDIR)/$(BUILD)/prof $(SOURCES) -o $(TARGET) -rdynamic $(LDLIBS)
 
-test: $(TARGET)
+modules: $(MODULES)
+
+$(BUILD)/modules/%.so: examples/libs/%.c include/minilang_api.h
+	@mkdir -p $(BUILD)/modules
+	CC="$(CC)" ./tools/minilang-build $< -o $@ -lm
+
+test: $(TARGET) modules
 	./run_tests.sh
 
 # Valgrind sur tous les tests : échoue à la moindre erreur ou fuite
-memcheck: $(BUILD)/$(TARGET)-vg
+memcheck: $(BUILD)/$(TARGET)-vg modules
 	./memcheck.sh $<
 
 # sans -march=native : valgrind ne décode pas l'AVX-512
 $(BUILD)/$(TARGET)-vg: $(SOURCES) $(HEADERS) | $(BUILD)
-	$(CC) -std=gnu99 -O1 -g -gdwarf-4 -fwrapv -Iinclude $(SOURCES) -o $@
+	$(CC) -std=gnu99 -O1 -g -gdwarf-4 -fwrapv -Iinclude -rdynamic $(SOURCES) -o $@ $(LDLIBS)
+
+install: $(TARGET)
+	install -d $(PREFIX)/bin $(PREFIX)/include $(PREFIX)/lib/minilang $(PREFIX)/share/doc/minilang
+	install -m 755 $(TARGET) tools/minilang-build $(PREFIX)/bin/
+	install -m 644 include/minilang_api.h $(PREFIX)/include/
+	install -m 644 lib/math.ml lib/string.ml lib/array.ml $(PREFIX)/lib/minilang/
+	install -m 644 docs/LIBRARIES.md $(PREFIX)/share/doc/minilang/
+
+uninstall:
+	rm -f $(PREFIX)/bin/minilang $(PREFIX)/bin/minilang-build $(PREFIX)/include/minilang_api.h
+	rm -f $(addprefix $(PREFIX)/lib/minilang/,math.ml string.ml array.ml)
+	rm -rf $(PREFIX)/share/doc/minilang
 
 clean:
 	rm -rf $(BUILD) $(TARGET)

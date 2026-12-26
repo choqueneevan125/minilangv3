@@ -4,6 +4,7 @@
 # Usage: ./run_tests.sh [--verbose]
 
 VERBOSE=0
+export MINILANG_PATH="$PWD/build/modules"
 if [ "$1" = "--verbose" ] || [ "$1" = "-v" ]; then
     VERBOSE=1
 fi

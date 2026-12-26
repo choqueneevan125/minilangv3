@@ -93,6 +93,10 @@ ExprResult call_function(const char *func_name) {
     }
     current_token++;
     
+    if (func->native) {
+        return call_native(func);
+    }
+    
     // Arguments évalués dans le scope de l'appelant, liés ensuite
     Variable *args = NULL;
     
@@ -443,8 +447,10 @@ static void statement_inner(void) {
     if (token.type == TOKEN_IMPORT) {
         current_token++;
         
-        if (TOK(current_token).type != TOKEN_STRING) {
-            print_error("Chemin de fichier (entre guillemets) attendu apres import", token.line);
+        // import nom;  ou  import "chemin";
+        if (TOK(current_token).type != TOKEN_STRING &&
+            !isalpha((unsigned char)TOK(current_token).value[0])) {
+            print_error("Nom de module ou chemin attendu apres import", token.line);
             return;
         }
         
@@ -1451,40 +1457,55 @@ void parser() {
 // GESTION DES IMPORTS
 // ============================================================================
 
-void process_import(const char *filepath) {
-    // Vérifier si déjà importé (éviter imports circulaires)
-    ImportedFile *current = imported_files;
-    while (current != NULL) {
-        if (strcmp(current->filepath, filepath) == 0) {
-            // Déjà importé, on ignore
-            return;
-        }
-        current = current->next;
+void process_import(const char *spec) {
+    int line = TOK(current_token - 1).line;
+    char *path = resolve_import(spec);
+    if (path == NULL) {
+        char error_msg[512];
+        snprintf(error_msg, sizeof(error_msg), "Impossible d'ouvrir le fichier: %s", spec);
+        print_error(error_msg, line);
+        return;
     }
     
-    char *source = read_file(filepath);
-    if (source == NULL) {
-        char error_msg[512];
-        snprintf(error_msg, sizeof(error_msg), "Impossible d'ouvrir le fichier: %s", filepath);
-        print_error(error_msg, TOK(current_token - 1).line);
+    // Chemins canoniques : un même fichier n'est chargé qu'une fois
+    for (ImportedFile *f = imported_files; f != NULL; f = f->next) {
+        if (strcmp(f->filepath, path) == 0) {
+            free(path);
+            return;
+        }
+    }
+    
+    size_t len = strlen(path);
+    int native = len > 3 && strcmp(path + len - 3, ".so") == 0;
+    char *source = NULL;
+    if (!native && (source = read_file(path)) == NULL) {
+        print_error("Lecture du module impossible", line);
+        free(path);
+        return;
+    }
+    
+    // Enregistré AVANT le chargement : coupe les imports circulaires
+    ImportedFile *new_import = calloc(1, sizeof(ImportedFile));
+    new_import->filepath = path;
+    new_import->next = imported_files;
+    imported_files = new_import;
+    
+    if (native) {
+        new_import->handle = load_native(path);
         return;
     }
     
     Token *saved_tokens = tokens;
     int saved_token_count = token_count;
     int saved_current_token = current_token;
+    char *saved_dir = strdup(current_dir);
     
     lexer(source);
     free(source);
     current_token = 0;
-    
-    // Enregistré AVANT le parsing : coupe les imports circulaires
-    ImportedFile *new_import = malloc(sizeof(ImportedFile));
-    new_import->filepath = strdup(filepath);
     new_import->tokens = tokens;
     new_import->token_count = token_count;
-    new_import->next = imported_files;
-    imported_files = new_import;
+    set_current_dir(path);
     
     // Fonctions et imports imbriqués uniquement, rien n'est exécuté
     while (current_token < token_count && TOK(current_token).type != TOKEN_EOF) {
@@ -1497,6 +1518,8 @@ void process_import(const char *filepath) {
         }
     }
     
+    strcpy(current_dir, saved_dir);
+    free(saved_dir);
     tokens = saved_tokens;
     token_count = saved_token_count;
     current_token = saved_current_token;

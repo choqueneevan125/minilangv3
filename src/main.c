@@ -41,6 +41,11 @@ int main(int argc, char *argv[]) {
         return 0;
     }
     
+    if (strcmp(argv[1], "--paths") == 0) {
+        print_search_paths();
+        return 0;
+    }
+
     char *source = read_file(argv[1]);
     if (source == NULL) {
         fprintf(stderr, "Erreur: impossible d'ouvrir le fichier %s\n", argv[1]);
@@ -53,6 +58,7 @@ int main(int argc, char *argv[]) {
     main_tokens = tokens;
     main_token_count = token_count;
     atexit(cleanup);
+    set_current_dir(argv[1]);
     stack_init();
 
     parser();

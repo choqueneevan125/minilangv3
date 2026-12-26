@@ -1,3 +1,9 @@
+# MiniLang v3.7.0
+
+Modules natifs en C et `import nom;` : voir [docs/LIBRARIES.md](docs/LIBRARIES.md).
+
+---
+
 # 📦 MiniLang v3.6.0 - SYSTÈME D'IMPORTS
 
 **Fonctionnalité Roadmap Majeure !**

@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <ctype.h>
 #include "version.h"
+#include "minilang_api.h"
 
 // ============================================================================
 // TYPES ET STRUCTURES
@@ -95,6 +96,9 @@ typedef struct Function {
     int body_end;
     Token *source_tokens;      // Tokens source (fichier principal ou importé)
     int source_token_count;    // Nombre de tokens source
+    ml_cfunc native;           // non NULL : fonction d'un module .so
+    ml_type native_return;
+    ml_type native_params[ML_MAX_ARGS];
     struct Function *next;
 } Function;
 
@@ -121,6 +125,7 @@ typedef struct ImportedFile {
     char *filepath;
     Token *tokens;      // Tokens du fichier (gardés en mémoire)
     int token_count;    // Nombre de tokens
+    void *handle;       // module natif (dlopen), NULL pour un .ml
     struct ImportedFile *next;
 } ImportedFile;
 
@@ -220,5 +225,14 @@ void clear_return_value(void);
 void cleanup(void);
 void stack_init(void);
 void stack_check(int line);
+
+// Imports et modules natifs (native.c)
+extern char current_dir[];
+char *resolve_import(const char *spec);
+void set_current_dir(const char *file);
+void print_search_paths(void);
+void *load_native(const char *path);
+void unload_native(void *handle);
+ExprResult call_native(Function *func);
 
 #endif // MINILANG_H

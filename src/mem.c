@@ -143,6 +143,7 @@ void cleanup(void) {
     while (imported_files) {
         ImportedFile *next = imported_files->next;
         free_token_list(imported_files->tokens, imported_files->token_count);
+        unload_native(imported_files->handle);
         free(imported_files->filepath);
         free(imported_files);
         imported_files = next;
