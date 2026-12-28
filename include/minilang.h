@@ -85,28 +85,21 @@ typedef struct Param {
     struct Param *next;
 } Param;
 
+typedef struct Node Node;
+
 // Structure pour les fonctions
 typedef struct Function {
     char *name;
     VarType return_type;
-    int is_array_return;  // Nouveau : indique si retourne un tableau
+    int is_array_return;
     Param *params;
     int param_count;
-    int body_start;
-    int body_end;
-    Token *source_tokens;      // Tokens source (fichier principal ou importé)
-    int source_token_count;    // Nombre de tokens source
+    Node *body;
+    int nlocals;               // cases du cadre d'appel
     ml_cfunc native;           // non NULL : fonction d'un module .so
     ml_type native_return;
     ml_type native_params[ML_MAX_ARGS];
-    struct Function *next;
 } Function;
-
-// Structure pour les scopes
-typedef struct VarScope {
-    Variable *vars;
-    struct VarScope *parent;
-} VarScope;
 
 // Structure pour les valeurs de retour
 typedef struct {
@@ -114,17 +107,9 @@ typedef struct {
     ExprResult value;
 } ReturnValue;
 
-// Flags de contrôle de flux
-typedef struct {
-    bool break_flag;
-    bool continue_flag;
-} ControlFlow;
-
 // Liste des fichiers importés (pour éviter imports circulaires)
 typedef struct ImportedFile {
     char *filepath;
-    Token *tokens;      // Tokens du fichier (gardés en mémoire)
-    int token_count;    // Nombre de tokens
     void *handle;       // module natif (dlopen), NULL pour un .ml
     struct ImportedFile *next;
 } ImportedFile;
@@ -133,16 +118,11 @@ typedef struct ImportedFile {
 // VARIABLES GLOBALES
 // ============================================================================
 
-extern Variable *variables;
-extern Function *functions;
 extern Function *current_function;  // Fonction en cours d'exécution
 extern Token *tokens;
 extern int token_count;
 extern int current_token;
-extern int current_line;
-extern VarScope *current_scope;
 extern ReturnValue return_value;
-extern ControlFlow control_flow;
 extern ImportedFile *imported_files;  // Fichiers déjà importés
 
 // ============================================================================
@@ -153,43 +133,19 @@ void lexer(const char *source);
 void free_tokens();
 
 // ============================================================================
-// PROTOTYPES - PARSER
+// PROTOTYPES - INTERPRÉTEUR
 // ============================================================================
 
-void parser();
-void parse_statement();
-void parse_block();
-void parse_function_declaration();
-void process_import(const char *filepath);
-ExprResult call_function(const char *func_name);
+void process_import(const char *spec, int line);
 char *concat_strings(const char *s1, const char *s2);
-char *value_to_string(ExprResult result);
-
-// ============================================================================
-// PROTOTYPES - EVALUATOR
-// ============================================================================
-
-ExprResult evaluate_logical();
-ExprResult evaluate_comparison();
-ExprResult evaluate_expression();
-ExprResult parse_term();
-ExprResult parse_factor();
 bool is_true(ExprResult result);
-
-// ============================================================================
-// PROTOTYPES - SYMBOLS
-// ============================================================================
-
-void add_variable(const char *name, VarType type);
-Variable *find_variable(const char *name);
-void free_variables();
 
 void add_function(Function *func);
 Function *find_function(const char *name);
-void free_functions();
+void free_functions(void);
 
-void push_scope();
-void pop_scope();
+int global_slot(const char *name);
+void parser_cleanup(void);
 
 // ============================================================================
 // PROTOTYPES - UTILS
@@ -207,10 +163,8 @@ char *read_file(const char *path);
 
 #define MAX_ARRAY_SIZE 10000000
 
-#define TOK(i) tokens[(i) < token_count ? (i) : token_count - 1]
-
-extern Token *main_tokens;
-extern int main_token_count;
+static inline Token *tok_at(int i) { return &tokens[i < token_count ? i : token_count - 1]; }
+#define TOK(i) (*tok_at(i))
 
 Array array_new(int size, VarType elem_type);
 void array_retain(Array a);
@@ -219,8 +173,6 @@ char *tmp_str(char *s);      // prend possession de s
 void tmp_array(Array a);     // prend possession d'une référence
 int tmp_mark(void);
 void tmp_release(int mark);
-void free_variable(Variable *var);
-void free_function(Function *func);
 void clear_return_value(void);
 void cleanup(void);
 void stack_init(void);
@@ -233,6 +185,8 @@ void set_current_dir(const char *file);
 void print_search_paths(void);
 void *load_native(const char *path);
 void unload_native(void *handle);
-ExprResult call_native(Function *func);
+ExprResult call_native(Function *func, const ExprResult *args, int argc, int line);
+
+#include "ast.h"
 
 #endif // MINILANG_H

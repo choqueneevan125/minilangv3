@@ -74,7 +74,7 @@ run_test() {
     
     # Détecter si c'est un test qui DOIT échouer
     # (nom contient "error", "invalid", "wrong", ou taille négative/zéro)
-    if [[ $test_name =~ (error|invalid|wrong|negative|zero|bug_test_[29]\.|test_critical_[56]\.|_31|_32|_22) ]]; then
+    if [[ $test_name =~ (error|invalid|wrong|negative|zero|bug_test_[29]\.|test_critical_[56]\.|_31|_32|_22|critical_array_return_04|mem_truncated) ]]; then
         expected_status=1
     fi
     

@@ -1,4 +1,4 @@
-# MiniLang v3.7.0 - gcc, LTO complet, PGO
+# MiniLang v3.8.0 - gcc, LTO complet, PGO
 
 CC       = gcc
 LTO      = -flto -flto-partition=one
@@ -14,7 +14,7 @@ SOURCES  = $(wildcard src/*.c)
 HEADERS  = $(wildcard include/*.h)
 OBJECTS  = $(SOURCES:src/%.c=$(BUILD)/%.o)
 
-.PHONY: all pgo test memcheck modules install uninstall clean
+.PHONY: all pgo test memcheck modules window run-window install uninstall clean
 
 all: $(TARGET)
 
@@ -41,6 +41,16 @@ modules: $(MODULES)
 $(BUILD)/modules/%.so: examples/libs/%.c include/minilang_api.h
 	@mkdir -p $(BUILD)/modules
 	CC="$(CC)" ./tools/minilang-build $< -o $@ -lm
+
+# nécessite libsdl2-dev
+window: $(BUILD)/sdl2/window.so
+
+$(BUILD)/sdl2/window.so: examples/sdl2/window.c include/minilang_api.h
+	@mkdir -p $(BUILD)/sdl2
+	CC="$(CC)" ./tools/minilang-build $< -o $@ $$(pkg-config --cflags --libs sdl2 2>/dev/null || sdl2-config --cflags --libs)
+
+run-window: $(TARGET) window
+	MINILANG_PATH=$(BUILD)/sdl2 ./$(TARGET) examples/sdl2/main.ml
 
 test: $(TARGET) modules
 	./run_tests.sh

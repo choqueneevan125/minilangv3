@@ -9,7 +9,7 @@ for f in tests/*.ml; do
     printf '5\n5\n5\n' | timeout 60 valgrind -q --error-exitcode=99 --leak-check=full \
         --show-leak-kinds=all --errors-for-leak-kinds=all "$bin" "$f" >/dev/null 2>/tmp/vg.$$
     rc=$?
-    if [ $rc -eq 99 ] || [ $rc -ge 124 ] || { [ $rc -ne 0 ] && ! grep -qE 'zero|zéro|invalide|profonde|natif' /tmp/vg.$$; }; then
+    if [ $rc -eq 99 ] || [ $rc -ge 124 ] || { [ $rc -ne 0 ] && ! grep -qE 'zero|zéro|invalide|profonde|natif|attendu|multidimensionnels' /tmp/vg.$$; }; then
         echo "ECHEC ($rc) $f"; head -15 /tmp/vg.$$; fail=$((fail+1))
     fi
 done

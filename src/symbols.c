@@ -1,136 +1,35 @@
+/* Table des fonctions (les Function vivent dans l'arène de l'AST) */
 #include "../include/minilang.h"
 
-// ============================================================================
-// GESTION DES VARIABLES
-// ============================================================================
+typedef struct Entry {
+    Function *func;
+    struct Entry *next;
+} Entry;
 
-void add_variable(const char *name, VarType type) {
-    // Vérifier redéclaration dans le scope courant uniquement
-    if (current_scope != NULL) {
-        Variable *existing = current_scope->vars;
-        while (existing != NULL) {
-            if (strcmp(existing->name, name) == 0) {
-                char error_msg[256];
-                snprintf(error_msg, sizeof(error_msg), "Variable '%s' deja declaree", name);
-                print_error(error_msg, 0);
-                return;
-            }
-            existing = existing->next;
-        }
-    } else {
-        // Vérifier dans les variables globales
-        Variable *existing = variables;
-        while (existing != NULL) {
-            if (strcmp(existing->name, name) == 0) {
-                char error_msg[256];
-                snprintf(error_msg, sizeof(error_msg), "Variable '%s' deja declaree", name);
-                print_error(error_msg, 0);
-                return;
-            }
-            existing = existing->next;
-        }
-    }
-    
-    Variable *var = malloc(sizeof(Variable));
-    var->name = strdup(name);
-    var->type = type;
-    memset(&var->value, 0, sizeof(var->value));
-    
-    if (current_scope != NULL) {
-        var->next = current_scope->vars;
-        current_scope->vars = var;
-    } else {
-        var->next = variables;
-        variables = var;
-    }
+#define BUCKETS 256
+static Entry *table[BUCKETS];
+
+static unsigned bucket(const char *s) {
+    unsigned h = 2166136261u;
+    while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+    return h % BUCKETS;
 }
 
-Variable *find_variable(const char *name) {
-    // Chercher dans le scope courant
-    if (current_scope != NULL) {
-        VarScope *scope = current_scope;
-        while (scope != NULL) {
-            Variable *var = scope->vars;
-            while (var != NULL) {
-                if (strcmp(var->name, name) == 0) {
-                    return var;
-                }
-                var = var->next;
-            }
-            scope = scope->parent;
-        }
-    }
-    
-    // Chercher dans les variables globales
-    Variable *var = variables;
-    while (var != NULL) {
-        if (strcmp(var->name, name) == 0) {
-            return var;
-        }
-        var = var->next;
-    }
-    
-    return NULL;
-}
-
-void free_variables() {
-    while (variables != NULL) {
-        Variable *next = variables->next;
-        free_variable(variables);
-        variables = next;
-    }
-}
-
-// ============================================================================
-// GESTION DES FONCTIONS
-// ============================================================================
-
+/* la dernière définition masque les précédentes */
 void add_function(Function *func) {
-    func->next = functions;
-    functions = func;
+    Entry *e = ast_alloc(sizeof(Entry));
+    e->func = func;
+    unsigned b = bucket(func->name);
+    e->next = table[b];
+    table[b] = e;
 }
 
 Function *find_function(const char *name) {
-    Function *func = functions;
-    while (func != NULL) {
-        if (strcmp(func->name, name) == 0) {
-            return func;
-        }
-        func = func->next;
-    }
+    for (Entry *e = table[bucket(name)]; e; e = e->next)
+        if (strcmp(e->func->name, name) == 0) return e->func;
     return NULL;
 }
 
-void free_functions() {
-    while (functions != NULL) {
-        Function *next = functions->next;
-        free_function(functions);
-        functions = next;
-    }
-}
-
-// ============================================================================
-// GESTION DES SCOPES
-// ============================================================================
-
-void push_scope() {
-    VarScope *new_scope = malloc(sizeof(VarScope));
-    new_scope->vars = NULL;
-    new_scope->parent = current_scope;
-    current_scope = new_scope;
-}
-
-void pop_scope() {
-    if (current_scope == NULL) return;
-    
-    Variable *var = current_scope->vars;
-    while (var != NULL) {
-        Variable *next = var->next;
-        free_variable(var);
-        var = next;
-    }
-    
-    VarScope *old_scope = current_scope;
-    current_scope = current_scope->parent;
-    free(old_scope);
+void free_functions(void) {
+    memset(table, 0, sizeof(table));
 }

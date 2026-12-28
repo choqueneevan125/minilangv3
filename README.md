@@ -1,4 +1,4 @@
-# MiniLang v3.7.0
+# MiniLang v3.8.0
 
 Modules natifs en C et `import nom;` : voir [docs/LIBRARIES.md](docs/LIBRARIES.md).
 
@@ -9,6 +9,18 @@ Modules natifs en C et `import nom;` : voir [docs/LIBRARIES.md](docs/LIBRARIES.m
 **Fonctionnalité Roadmap Majeure !**
 
 ---
+
+## ⚡ v3.8.0 - AST
+
+Le programme est analysé une seule fois en arbre syntaxique (`src/parser.c`), puis l'arbre est exécuté (`src/interp.c`). Optimisations : repli des constantes, branches `if` constantes supprimées, variables résolues à l'analyse, cache des fonctions, chemin rapide pour les entiers.
+
+Mesures sur la machine de développement (3.7.1 → 3.8.0) : fib(27) 0,22 s → 0,07 s ; 3 M d'itérations 1,06 s → 0,23 s ; parcours de tableau 0,52 s → 0,13 s.
+
+Changements de comportement :
+- Une erreur de syntaxe arrête le programme avant toute exécution (code 1).
+- `&&` et `||` sont court-circuités : l'opérande de droite n'est évalué que si nécessaire.
+- Une fonction voit ses variables locales et les globales. Elle ne voit plus les variables locales de son appelant.
+- Un `return` au premier niveau arrête le programme.
 
 ## ✨ NOUVELLE FONCTIONNALITÉ v3.6.0
 

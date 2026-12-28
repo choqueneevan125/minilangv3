@@ -128,3 +128,26 @@ MINILANG_PATH=build/modules ./minilang examples/demo.ml
   `.ml` déclarée ensuite remplace silencieusement la précédente.
 - Un `.ml` importé n'exécute rien : seuls ses fonctions et imports sont chargés.
 - Linux uniquement. Recompiler les modules si `ML_ABI_VERSION` change.
+
+## Exemple : une fenêtre SDL2
+
+```bash
+sudo apt install build-essential libsdl2-dev
+make run-window
+```
+
+Installer le module pour tous ses scripts :
+
+```bash
+minilang-build examples/sdl2/window.c --user $(sdl2-config --cflags --libs)
+```
+
+| Fonction | Rôle |
+|---|---|
+| `window(titre, l, h)` | ouvre la fenêtre |
+| `win_running()` | traite les événements, `false` après la croix |
+| `win_key(nom)` | touche enfoncée (`"Left"`, `"Space"`, `"Escape"`...) |
+| `win_clear(r, g, b)` | efface |
+| `win_rect(x, y, l, h, r, g, b)` | rectangle plein |
+| `win_present()` | affiche l'image |
+| `win_close()` | ferme |

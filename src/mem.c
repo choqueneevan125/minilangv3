@@ -99,25 +99,6 @@ void tmp_release(int mark) {
     }
 }
 
-void free_variable(Variable *var) {
-    if (var->type == VAR_STRING) free(var->value.str_val);
-    else if (var->type == VAR_ARRAY) array_release(var->value.array_val);
-    free(var->name);
-    free(var);
-}
-
-void free_function(Function *func) {
-    Param *p = func->params;
-    while (p) {
-        Param *next = p->next;
-        free(p->name);
-        free(p);
-        p = next;
-    }
-    free(func->name);
-    free(func);
-}
-
 void clear_return_value(void) {
     if (return_value.value.is_array) array_release(return_value.value.value.array_val);
     else if (return_value.value.type == VAR_STRING) free(return_value.value.value.str_val);
@@ -125,15 +106,9 @@ void clear_return_value(void) {
     return_value.value.type = VAR_VOID;
 }
 
-static void free_token_list(Token *list, int count) {
-    for (int i = 0; i < count; i++) free(list[i].value);
-    free(list);
-}
-
 // Appelée aussi par atexit : les sorties sur erreur ne laissent rien derrière
 void cleanup(void) {
-    while (current_scope) pop_scope();
-    free_variables();
+    run_cleanup();
     clear_return_value();
     tmp_release(0);
     free(temps);
@@ -142,15 +117,14 @@ void cleanup(void) {
     free_functions();
     while (imported_files) {
         ImportedFile *next = imported_files->next;
-        free_token_list(imported_files->tokens, imported_files->token_count);
         unload_native(imported_files->handle);
         free(imported_files->filepath);
         free(imported_files);
         imported_files = next;
     }
-    free_token_list(main_tokens, main_token_count);
-    main_tokens = NULL;
-    main_token_count = 0;
+    parser_cleanup();
+    free_tokens();
+    ast_free_all();
 }
 
 char *read_file(const char *path) {

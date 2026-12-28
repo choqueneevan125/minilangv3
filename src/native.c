@@ -169,7 +169,7 @@ static int read_type(const char **s) {
 
 EXPORT void ml_register(ml_module *m, const char *name, ml_cfunc fn, const char *signature) {
     if (!name || !fn || !signature) fatal("%s: enregistrement incomplet%s", m->path, "");
-    Function *func = calloc(1, sizeof(Function));
+    Function *func = ast_alloc(sizeof(Function));
     const char *s = signature;
     int type = read_type(&s);
     if (type < 0 || *s++ != '(') fatal("signature invalide pour %s: %s", name, signature);
@@ -183,7 +183,7 @@ EXPORT void ml_register(ml_module *m, const char *name, ml_cfunc fn, const char 
         if (*s == ',') s++;
     }
     if (find_function(name)) fatal("fonction '%s' déjà définie (%s)", name, m->path);
-    func->name = strdup(name);
+    func->name = ast_strdup(name);
     add_function(func);
 }
 
@@ -229,22 +229,14 @@ static int convert_arg(ExprResult r, ml_type want, ml_value *out) {
     }
 }
 
-/* current_token est juste après '(' */
-ExprResult call_native(Function *func) {
-    ml_ctx ctx = { func->name, TOK(current_token).line };
-    ml_value argv[ML_MAX_ARGS];
-    int argc = 0;
+ExprResult call_native(Function *func, const ExprResult *args, int argc, int line) {
+    ml_ctx ctx = { func->name, line };
+    ml_value argv[ML_MAX_ARGS] = {0};
 
-    while (TOK(current_token).type != TOKEN_RPAREN) {
-        if (argc >= func->param_count) ml_error(&ctx, "trop d'arguments");
-        if (!convert_arg(evaluate_logical(), func->native_params[argc], &argv[argc]))
-            ml_error(&ctx, "type d'argument incompatible");
-        argc++;
-        if (TOK(current_token).type == TOKEN_COMMA) current_token++;
-        else if (TOK(current_token).type != TOKEN_RPAREN) ml_error(&ctx, "')' attendu");
-    }
-    current_token++;
     if (argc != func->param_count) ml_error(&ctx, "nombre d'arguments incorrect");
+    for (int i = 0; i < argc; i++)
+        if (!convert_arg(args[i], func->native_params[i], &argv[i]))
+            ml_error(&ctx, "type d'argument incompatible");
 
     ml_value v = func->native(&ctx, argv);
     ml_type want = func->native_return;

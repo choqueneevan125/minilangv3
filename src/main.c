@@ -4,20 +4,12 @@
 // DÉFINITION DES VARIABLES GLOBALES
 // ============================================================================
 
-Variable *variables = NULL;
-Function *functions = NULL;
 Function *current_function = NULL;  // Fonction en cours d'exécution
 Token *tokens = NULL;
 int token_count = 0;
 int current_token = 0;
-int current_line = 1;
-VarScope *current_scope = NULL;
 ReturnValue return_value = {false, {VAR_VOID, 0, {0}}};
-ControlFlow control_flow = {false, false};
 ImportedFile *imported_files = NULL;  // Liste des fichiers importés
-Token *main_tokens = NULL;
-int main_token_count = 0;
-
 // ============================================================================
 // FONCTION PRINCIPALE
 // ============================================================================
@@ -53,15 +45,18 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    atexit(cleanup);
+    stack_init();
+    set_current_dir(argv[1]);
+
+    // Analyse complète avant exécution ; les tokens ne servent plus ensuite
     lexer(source);
     free(source);
-    main_tokens = tokens;
-    main_token_count = token_count;
-    atexit(cleanup);
-    set_current_dir(argv[1]);
-    stack_init();
+    int nslots;
+    Node *program = parse_program(&nslots);
+    free_tokens();
 
-    parser();
+    run_program(program, nslots);
 
     return 0;
 }
