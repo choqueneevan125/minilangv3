@@ -4,7 +4,7 @@
 
 typedef enum {
     /* expressions */
-    N_LIT, N_VAR, N_INDEX, N_CALL, N_NOT, N_NEG, N_BIN, N_LOGIC,
+    N_LIT, N_VAR, N_INDEX, N_CALL, N_NOT, N_NEG, N_BNOT, N_BIN, N_LOGIC,
     N_LENGTH, N_SUBSTR, N_INPUT,
     /* instructions */
     N_BLOCK, N_PRINT, N_EXPR, N_DECL, N_DECL_ARRAY, N_DECL_FROM,

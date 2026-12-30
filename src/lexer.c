@@ -89,11 +89,14 @@ void lexer(const char *source) {
             continue;
         }
         
-        // Nombres
+        // Nombres : décimaux, 0x.. (hexadécimal), 0b.. (binaire)
         if (isdigit((unsigned char)source[i])) {
             int start = i;
-            while (i < len && (isdigit((unsigned char)source[i]) || source[i] == '.')) {
-                i++;
+            if (source[i] == '0' && i + 1 < len && strchr("xXbB", source[i + 1]) && source[i + 1]) {
+                i += 2;
+                while (i < len && isalnum((unsigned char)source[i])) i++;
+            } else {
+                while (i < len && (isdigit((unsigned char)source[i]) || source[i] == '.')) i++;
             }
             char *num = strndup(source + start, i - start);
             tokens[token_count++] = create_token(TOKEN_NUMBER, num, line);
@@ -116,6 +119,22 @@ void lexer(const char *source) {
             continue;
         }
         
+        // Opérateurs bit à bit à 3 puis 2 caractères (avant <= et >=)
+        {
+            static const struct { const char *text; TokenType type; } bit_ops[] = {
+                {"<<=", TOKEN_SHL_ASSIGN}, {">>=", TOKEN_SHR_ASSIGN},
+                {"<<", TOKEN_SHL}, {">>", TOKEN_SHR}, {"&=", TOKEN_AND_ASSIGN},
+                {"|=", TOKEN_OR_ASSIGN}, {"^=", TOKEN_XOR_ASSIGN},
+            };
+            size_t k = 0, count = sizeof(bit_ops) / sizeof(bit_ops[0]);
+            while (k < count && strncmp(source + i, bit_ops[k].text, strlen(bit_ops[k].text))) k++;
+            if (k < count) {
+                tokens[token_count++] = create_token(bit_ops[k].type, bit_ops[k].text, line);
+                i += strlen(bit_ops[k].text);
+                continue;
+            }
+        }
+
         // Opérateurs doubles
         if (source[i] == '=' && i + 1 < len && source[i + 1] == '=') {
             tokens[token_count++] = create_token(TOKEN_EQ, "==", line);
@@ -171,6 +190,10 @@ void lexer(const char *source) {
         
         // Opérateurs simples
         switch (source[i]) {
+            case '&': tokens[token_count++] = create_token(TOKEN_BAND, "&", line); break;
+            case '|': tokens[token_count++] = create_token(TOKEN_BOR, "|", line); break;
+            case '^': tokens[token_count++] = create_token(TOKEN_BXOR, "^", line); break;
+            case '~': tokens[token_count++] = create_token(TOKEN_BNOT, "~", line); break;
             case '=': tokens[token_count++] = create_token(TOKEN_ASSIGN, "=", line); break;
             case '(': tokens[token_count++] = create_token(TOKEN_LPAREN, "(", line); break;
             case ')': tokens[token_count++] = create_token(TOKEN_RPAREN, ")", line); break;

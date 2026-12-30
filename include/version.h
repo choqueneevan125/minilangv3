@@ -6,7 +6,7 @@
 #define MINILANG_VERSION_MINOR 8
 #define MINILANG_VERSION_PATCH 0
 
-#define MINILANG_VERSION "3.8.0"
+#define MINILANG_VERSION "3.9.0"
 
 // Date et heure de compilation
 #define MINILANG_BUILD_DATE __DATE__
@@ -28,6 +28,7 @@
 // Historique des versions
 #define MINILANG_CHANGELOG \
     "Historique:\n" \
+    "  v3.9.0 - Opérateurs bit à bit, littéraux 0x et 0b\n" \
     "  v3.8.0 - AST : analyse unique, repli des constantes, variables résolues\n" \
     "  v3.7.1 - Module fenetre SDL2, temporaires des boucles\n" \
     "  v3.7.0 - Modules natifs C (.so), import nom, chemins de recherche\n" \

@@ -198,6 +198,11 @@ static Node *fold(Node *n) {
             case TOKEN_GT:    v = sa > sb; break;
             case TOKEN_LTE:   v = sa <= sb; break;
             case TOKEN_GTE:   v = sa >= sb; break;
+            case TOKEN_BAND:  v = (int)(a & b); break;
+            case TOKEN_BOR:   v = (int)(a | b); break;
+            case TOKEN_BXOR:  v = (int)(a ^ b); break;
+            case TOKEN_SHL:   if (sb < 0 || sb > 31) return n; v = (int)(a << sb); break;
+            case TOKEN_SHR:   if (sb < 0 || sb > 31) return n; v = sa >> sb; break;
             default: return n;
         }
         out->lit.value.int_val = v;
@@ -258,7 +263,16 @@ static Node *primary(void) {
             int is_float = strchr(t.value, '.') != NULL;
             Node *n = literal(is_float ? VAR_FLOAT : VAR_INT);
             if (is_float) n->lit.value.float_val = atof(t.value);
-            else n->lit.value.int_val = atoi(t.value);
+            else if (t.value[0] == '0' && t.value[1] && strchr("xXbB", t.value[1])) {
+                int base = (t.value[1] == 'x' || t.value[1] == 'X') ? 16 : 2;
+                char *end;
+                unsigned long long v = strtoull(t.value + 2, &end, base);
+                if (end == t.value + 2 || *end || v > 0xFFFFFFFFull) {
+                    current_token--;
+                    syntax_error("Nombre hexadécimal ou binaire invalide");
+                }
+                n->lit.value.int_val = (int)(unsigned)v;
+            } else n->lit.value.int_val = atoi(t.value);
             return n;
         }
         case TOKEN_STRING: {
@@ -328,6 +342,17 @@ static Node *postfix(void) {
 
 static Node *unary(void) {
     stack_check(peek()->line);
+    if (at(TOKEN_BNOT)) {
+        current_token++;
+        Node *a = unary();
+        if (a->kind == N_LIT && a->lit.type == VAR_INT) {
+            a->lit.value.int_val = ~a->lit.value.int_val;
+            return a;
+        }
+        Node *n = node(N_BNOT);
+        n->a = a;
+        return n;
+    }
     if (at(TOKEN_NOT) || at(TOKEN_MINUS)) {
         int op = peek()->type;
         current_token++;
@@ -366,13 +391,40 @@ static Node *sum(void) {
     return n;
 }
 
-static Node *comparison(void) {
+/* Priorités bit à bit : + - > << >> > & > ^ > | > comparaisons */
+static Node *shift(void) {
     Node *n = sum();
+    while (at(TOKEN_SHL) || at(TOKEN_SHR)) {
+        int op = peek()->type, line = peek()->line;
+        current_token++;
+        Node *b = sum();
+        n = binary(N_BIN, op, line, n, b);
+    }
+    return n;
+}
+
+static Node *chain(TokenType op, Node *(*next)(void)) {
+    Node *n = next();
+    while (at(op)) {
+        int line = peek()->line;
+        current_token++;
+        Node *b = next();
+        n = binary(N_BIN, op, line, n, b);
+    }
+    return n;
+}
+
+static Node *bit_and(void) { return chain(TOKEN_BAND, shift); }
+static Node *bit_xor(void) { return chain(TOKEN_BXOR, bit_and); }
+static Node *bit_or(void)  { return chain(TOKEN_BOR, bit_xor); }
+
+static Node *comparison(void) {
+    Node *n = bit_or();
     TokenType t = peek()->type;
     if (t >= TOKEN_EQ && t <= TOKEN_GTE) {
         int line = peek()->line;
         current_token++;
-        Node *b = sum();
+        Node *b = bit_or();
         n = binary(N_BIN, t, line, n, b);
     }
     return n;
@@ -510,7 +562,8 @@ static Node *declaration(void) {
 }
 
 static int is_assign(TokenType t) {
-    return t == TOKEN_ASSIGN || (t >= TOKEN_PLUS_ASSIGN && t <= TOKEN_DIV_ASSIGN);
+    return t == TOKEN_ASSIGN || (t >= TOKEN_PLUS_ASSIGN && t <= TOKEN_DIV_ASSIGN) ||
+           (t >= TOKEN_AND_ASSIGN && t <= TOKEN_SHR_ASSIGN);
 }
 
 /* affectation ou expression seule */

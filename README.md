@@ -1,4 +1,14 @@
-# MiniLang v3.8.0
+# MiniLang v3.9.0
+
+## 🔢 v3.9.0 - Opérations bit à bit
+
+- Opérateurs `&` `|` `^` `~` `<<` `>>`
+- Affectations `&=` `|=` `^=` `<<=` `>>=` (variables et éléments de `int[]`)
+- Littéraux `0x2A` et `0b101010`
+- Opérandes `int` ou `bool`, résultat `int` sur 32 bits ; `>>` garde le signe ; décalage de 0 à 31.
+
+Priorité, de la plus forte à la plus faible : `~ ! -`, `* / %`, `+ -`, `<< >>`, `&`, `^`, `|`, comparaisons, `&& ||`.
+Contrairement au C, `x & 1 == 0` se lit `(x & 1) == 0`.
 
 Modules natifs en C et `import nom;` : voir [docs/LIBRARIES.md](docs/LIBRARIES.md).
 

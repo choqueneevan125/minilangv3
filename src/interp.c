@@ -222,6 +222,33 @@ static ExprResult call(Node *n) {
     return result;
 }
 
+/* ---------- bit à bit ---------- */
+
+static int is_bit_op(int op) {
+    return op == TOKEN_BAND || op == TOKEN_BOR || op == TOKEN_BXOR ||
+           op == TOKEN_SHL || op == TOKEN_SHR;
+}
+
+static int is_bit_assign(int op) {
+    return op >= TOKEN_AND_ASSIGN && op <= TOKEN_SHR_ASSIGN;
+}
+
+/* les opérations bit à bit n'acceptent que int et bool */
+static int bit_value(ExprResult r, int line) {
+    if (r.is_array || (r.type != VAR_INT && r.type != VAR_BOOL))
+        stop("Opération bit à bit : entier attendu", line);
+    return r.value.int_val;
+}
+
+static int bit_apply(int op, int a, int b, int line) {
+    if (op == TOKEN_BAND || op == TOKEN_AND_ASSIGN) return a & b;
+    if (op == TOKEN_BOR || op == TOKEN_OR_ASSIGN) return a | b;
+    if (op == TOKEN_BXOR || op == TOKEN_XOR_ASSIGN) return a ^ b;
+    if (b < 0 || b > 31) stop("Décalage invalide (0 à 31)", line);
+    if (op == TOKEN_SHL || op == TOKEN_SHL_ASSIGN) return (int)((unsigned)a << b);
+    return a >> b;                        /* arithmétique : garde le signe */
+}
+
 /* ---------- expressions ---------- */
 
 static ExprResult binary(Node *n) {
@@ -252,6 +279,12 @@ static ExprResult binary(Node *n) {
             case TOKEN_LTE: l.value.int_val = a <= b; return l;
             case TOKEN_GTE: l.value.int_val = a >= b; return l;
         }
+    }
+
+    if (is_bit_op(op)) {
+        int a = bit_value(l, n->line);
+        set_int(&out, VAR_INT, bit_apply(op, a, bit_value(r, n->line), n->line));
+        return out;
     }
 
     if (l.is_array || r.is_array) {
@@ -375,6 +408,10 @@ static ExprResult eval(Node *n) {
             r = eval(n->a);
             set_int(&r, VAR_INT, !is_true(r));
             return r;
+        case N_BNOT:
+            r = eval(n->a);
+            set_int(&r, VAR_INT, ~bit_value(r, n->line));
+            return r;
         case N_NEG:
             r = eval(n->a);
             if (r.is_array || r.type == VAR_STRING)
@@ -459,6 +496,7 @@ static void store(Variable *v, ExprResult value, int line) {
 
 static int apply_int(int current_value, int op, int operand, int line) {
     unsigned a = current_value, b = operand;
+    if (is_bit_assign(op)) return bit_apply(op, current_value, operand, line);
     if (op == TOKEN_PLUS_ASSIGN) return (int)(a + b);
     if (op == TOKEN_MINUS_ASSIGN) return (int)(a - b);
     if (op == TOKEN_MULT_ASSIGN) return (int)(a * b);
@@ -485,6 +523,9 @@ static void assign(Node *n) {
     ExprResult value = eval(n->a);
     if (n->op == TOKEN_ASSIGN) {
         store(v, value, n->line);
+    } else if (is_bit_assign(n->op)) {
+        if (v->type != VAR_INT) stop("Opération bit à bit : entier attendu", n->line);
+        v->value.int_val = apply_int(v->value.int_val, n->op, bit_value(value, n->line), n->line);
     } else if (value.is_array) {
         print_error("Opérateur non supporté pour les tableaux", n->line);
     } else if (v->type == VAR_INT) {
@@ -507,7 +548,10 @@ static void assign_index(Node *n) {
     if (!v || v->type != VAR_ARRAY) return;
     Array a = v->value.array_val;
     if (!check_index(a, index, n->line)) return;
-    if (value.is_array) {
+    if (is_bit_assign(n->op)) {
+        if (a.elem_type != VAR_INT) stop("Opération bit à bit : entier attendu", n->line);
+        a.int_array[index] = bit_apply(n->op, a.int_array[index], bit_value(value, n->line), n->line);
+    } else if (value.is_array) {
         print_error("Un élément ne peut pas contenir un tableau", n->line);
     } else if (a.elem_type == VAR_INT) {
         int x = to_int(value);
