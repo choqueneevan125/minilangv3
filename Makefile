@@ -1,4 +1,4 @@
-# MiniLang v3.9.0 - gcc, LTO complet, PGO
+# MiniLang v3.9.1 - gcc, LTO complet, PGO
 
 CC       = gcc
 LTO      = -flto -flto-partition=one

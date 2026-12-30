@@ -391,56 +391,40 @@ static Node *sum(void) {
     return n;
 }
 
-/* Priorités bit à bit : + - > << >> > & > ^ > | > comparaisons */
-static Node *shift(void) {
-    Node *n = sum();
-    while (at(TOKEN_SHL) || at(TOKEN_SHR)) {
+/* Priorités du C, de la plus forte à la plus faible :
+ * + -  >  << >>  >  < <= > >=  >  == !=  >  &  >  ^  >  |  >  &&  >  || */
+static int is_shift(TokenType t)      { return t == TOKEN_SHL || t == TOKEN_SHR; }
+static int is_relational(TokenType t) { return t >= TOKEN_LT && t <= TOKEN_GTE; }
+static int is_equality(TokenType t)   { return t == TOKEN_EQ || t == TOKEN_NEQ; }
+static int is_bit_and(TokenType t)    { return t == TOKEN_BAND; }
+static int is_bit_xor(TokenType t)    { return t == TOKEN_BXOR; }
+static int is_bit_or(TokenType t)     { return t == TOKEN_BOR; }
+static int is_logic_and(TokenType t)  { return t == TOKEN_AND; }
+static int is_logic_or(TokenType t)   { return t == TOKEN_OR; }
+
+/* un niveau de priorité : opérateurs associatifs à gauche */
+static Node *level(NodeKind kind, int (*matches)(TokenType), Node *(*next)(void)) {
+    Node *n = next();
+    while (matches(peek()->type)) {
         int op = peek()->type, line = peek()->line;
         current_token++;
-        Node *b = sum();
-        n = binary(N_BIN, op, line, n, b);
-    }
-    return n;
-}
-
-static Node *chain(TokenType op, Node *(*next)(void)) {
-    Node *n = next();
-    while (at(op)) {
-        int line = peek()->line;
-        current_token++;
         Node *b = next();
-        n = binary(N_BIN, op, line, n, b);
+        n = binary(kind, op, line, n, b);
     }
     return n;
 }
 
-static Node *bit_and(void) { return chain(TOKEN_BAND, shift); }
-static Node *bit_xor(void) { return chain(TOKEN_BXOR, bit_and); }
-static Node *bit_or(void)  { return chain(TOKEN_BOR, bit_xor); }
+static Node *shift(void)      { return level(N_BIN, is_shift, sum); }
+static Node *relational(void) { return level(N_BIN, is_relational, shift); }
+static Node *equality(void)   { return level(N_BIN, is_equality, relational); }
+static Node *bit_and(void)    { return level(N_BIN, is_bit_and, equality); }
+static Node *bit_xor(void)    { return level(N_BIN, is_bit_xor, bit_and); }
+static Node *bit_or(void)     { return level(N_BIN, is_bit_or, bit_xor); }
+static Node *logic_and(void)  { return level(N_LOGIC, is_logic_and, bit_or); }
 
-static Node *comparison(void) {
-    Node *n = bit_or();
-    TokenType t = peek()->type;
-    if (t >= TOKEN_EQ && t <= TOKEN_GTE) {
-        int line = peek()->line;
-        current_token++;
-        Node *b = bit_or();
-        n = binary(N_BIN, t, line, n, b);
-    }
-    return n;
-}
-
-/* && et || ont la même priorité (compatibilité 3.x) */
 static Node *expression(void) {
     stack_check(peek()->line);
-    Node *n = comparison();
-    while (at(TOKEN_AND) || at(TOKEN_OR)) {
-        int op = peek()->type;
-        current_token++;
-        Node *b = comparison();
-        n = binary(N_LOGIC, op, TOK(current_token - 1).line, n, b);
-    }
-    return n;
+    return level(N_LOGIC, is_logic_or, logic_and);
 }
 
 /* ---------- instructions ---------- */
